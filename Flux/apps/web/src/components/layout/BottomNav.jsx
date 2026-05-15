@@ -1,10 +1,12 @@
 import { NavLink } from "react-router-dom";
-import { LayoutDashboard, Sparkles, FileText } from "lucide-react";
+import { LayoutDashboard, Sparkles, Clock, Briefcase, AlertCircle } from "lucide-react";
 
 const tabs = [
   { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
-  { to: "/", icon: Sparkles, label: "Agent" },
-  { to: "/content", icon: FileText, label: "Conteúdo" },
+  { to: "/pap", icon: Sparkles, label: "PAP" },
+  { to: "/empresas", icon: Briefcase, label: "Empresas" },
+  { to: "/diagnostico", icon: AlertCircle, label: "Diagnóstico" },
+  { to: "/agent-history", icon: Clock, label: "Histórico" },
 ];
 
 export default function BottomNav() {
@@ -49,9 +51,11 @@ export default function BottomNav() {
           </NavLink>
         ))}
 
-        {/* Divisores (agora 2, pq são 3 itens) */}
-        <div className="absolute left-1/3 top-1/2 -translate-y-1/2 w-px h-5 bg-white/10" />
-        <div className="absolute left-2/3 top-1/2 -translate-y-1/2 w-px h-5 bg-white/10" />
+        {/* Divisores (agora 4, pq são 5 itens) */}
+        <div className="absolute left-1/5 top-1/2 -translate-y-1/2 w-px h-5 bg-white/10" />
+        <div className="absolute left-2/5 top-1/2 -translate-y-1/2 w-px h-5 bg-white/10" />
+        <div className="absolute left-3/5 top-1/2 -translate-y-1/2 w-px h-5 bg-white/10" />
+        <div className="absolute left-4/5 top-1/2 -translate-y-1/2 w-px h-5 bg-white/10" />
       </nav>
     </div>
   );

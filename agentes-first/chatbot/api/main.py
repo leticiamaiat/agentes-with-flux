@@ -55,7 +55,7 @@ with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
 
 # Configuração padrão (retrocompatibilidade)
 PERSONA = (BASE_DIR / "prompts" / "persona.txt").read_text(encoding="utf-8")
-OLLAMA_URL = "http://localhost:11500/api/chat"
+OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL = "llama3:8b"
 
 

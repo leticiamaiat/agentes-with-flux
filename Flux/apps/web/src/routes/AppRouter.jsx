@@ -11,8 +11,12 @@ import Notifications from "../pages/Notifications";
 import Profile from "../pages/Profile";
 import Dashboard from "../pages/Dashboard";
 import History from "../pages/History";
+import AgentHistory from "../pages/AgentHistory";
+import PAP from "../pages/PAP";
+import Empresas from "../pages/Empresas";
+import Diagnostico from "../pages/Diagnostico";
 import ForgotPassword from "../pages/ForgotPassword";
-import Recover from "../pages/Recover"; 
+import Recover from "../pages/Recover";
 
 export default function AppRouter() {
   return (
@@ -34,6 +38,10 @@ export default function AppRouter() {
             <Route path="/profile" element={<Profile />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/history" element={<History />} />
+            <Route path="/agent-history" element={<AgentHistory />} />
+            <Route path="/pap" element={<PAP />} />
+            <Route path="/empresas" element={<Empresas />} />
+            <Route path="/diagnostico" element={<Diagnostico />} />
           </Route>
         </Route>
 

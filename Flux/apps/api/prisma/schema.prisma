@@ -41,6 +41,23 @@ enum HistoryEventType {
   DIAGNOSTIC_STARTED
 }
 
+enum ChannelType {
+  PAP
+  EMPRESAS
+  DIAGNOSTICO
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum FeedbackRating {
+  LIKE
+  DISLIKE
+}
+
 model User {
   id               String            @id @default(uuid())
   name             String
@@ -51,6 +68,8 @@ model User {
   updatedAt        DateTime          @updatedAt
   indicatorSources IndicatorSource[]
   historyEvents    HistoryEvent[]
+  agentSessions    AgentSession[]
+  diagnostics      Diagnostic[]
 }
 
 model IndicatorSource {
@@ -139,4 +158,80 @@ model HistoryEvent {
 
   @@index([type])
   @@index([createdAt])
+}
+
+model AgentSession {
+  id              String       @id @default(uuid())
+  userId          String
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel         ChannelType
+  title           String?
+  startedAt       DateTime     @default(now())
+  endedAt         DateTime?
+  lastMessageAt   DateTime?
+  durationSeconds Int?
+  status          String       @default("ACTIVE")
+  metadata        Json?
+  messages        AgentMessage[]
+  feedback        AgentFeedback[]
+
+  @@index([userId])
+  @@index([channel])
+  @@index([startedAt])
+  @@index([status])
+}
+
+model AgentMessage {
+  id        String       @id @default(uuid())
+  sessionId String
+  session   AgentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      MessageRole
+  content   String
+  metadata  Json?
+  createdAt DateTime     @default(now())
+
+  @@index([sessionId])
+  @@index([createdAt])
+}
+
+model AgentFeedback {
+  id        String        @id @default(uuid())
+  sessionId String
+  session   AgentSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  messageId String?
+  rating    FeedbackRating
+  comment   String?
+  createdAt DateTime      @default(now())
+
+  @@index([sessionId])
+  @@index([rating])
+}
+
+model Diagnostic {
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  origin           String   @default("MANUAL")
+  sourceIndicatorId String?
+  sourceContext    Json?
+  area             String?
+  cargo            String?
+  publico          String?
+  problema         String?
+  kpi              String?
+  contexto         String?
+  urgencia         String?
+  taxonomia        String?
+  classificacao    String?
+  lacunas          Json?
+  plano            Json?
+  matriz           Json?
+  followup         Json?
+  status           String   @default("DRAFT")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([userId])
+  @@index([origin])
+  @@index([status])
 }

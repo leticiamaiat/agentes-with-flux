@@ -12,6 +12,7 @@ import { alertsRoutes } from "./modules/alerts/alerts.routes.js";
 import { historyRoutes } from "./modules/history/history.routes.js";
 import { insightsRoutes } from "./modules/insights/insights.routes.js";
 import { indicatorSourcesRoutes } from "./modules/indicator-sources/indicatorSources.routes.js";
+import { agentRoutes } from "./modules/agent/agent.routes.js";
 
 export async function buildApp() {
   const app = Fastify({
@@ -55,6 +56,7 @@ export async function buildApp() {
   await app.register(historyRoutes, { prefix: "/history" });
   await app.register(insightsRoutes, { prefix: "/insights" });
   await app.register(indicatorSourcesRoutes, { prefix: "/indicator-sources" });
+  await app.register(agentRoutes, { prefix: "/agent" });
 
   return app;
 }

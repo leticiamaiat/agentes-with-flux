@@ -14,7 +14,8 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default("http://localhost:5173"),
   AI_SERVICE_ENABLED: z.coerce.boolean().default(false),
   AI_SERVICE_URL: z.string().default(""),
-  AI_SERVICE_API_KEY: z.string().default("")
+  AI_SERVICE_API_KEY: z.string().default(""),
+  CHATBOT_URL: z.string().default("http://localhost:8000"),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

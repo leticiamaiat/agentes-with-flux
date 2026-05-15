@@ -1,8 +1,39 @@
 {
   "agents": {
+    "pap": {
+      "name": "Agente Claro PAP",
+      "description": "Assistente especializado em PAP (Programa de Atendimento ao Público)",
+      "channel": "PAP",
+      "vectorstore_path": "vectorstore/chroma",
+      "data_path": "data/pap/raw",
+      "persona_file": "prompts/pap.txt",
+      "model": "neural-chat:7b",
+      "temperature": 0.3
+    },
+    "empresas": {
+      "name": "Agente Claro Empresas",
+      "description": "Consultor especializado em soluções B2B para empresas",
+      "channel": "EMPRESAS",
+      "vectorstore_path": "vectorstore/chroma",
+      "data_path": "data/empresas/raw",
+      "persona_file": "prompts/empresas.txt",
+      "model": "neural-chat:7b",
+      "temperature": 0.5
+    },
+    "diagnostico": {
+      "name": "Agente Claro Diagnóstico",
+      "description": "Especialista em diagnóstico de necessidade de treinamento",
+      "channel": "DIAGNOSTICO",
+      "vectorstore_path": "vectorstore/chroma",
+      "data_path": "data/diagnostico/raw",
+      "persona_file": "prompts/diagnostico.txt",
+      "model": "neural-chat:7b",
+      "temperature": 0.4
+    },
     "FLUX": {
       "name": "Túlio",
-      "description": "Assistente Claro FLUX",
+      "description": "Assistente Claro FLUX (legado)",
+      "channel": "PAP",
       "vectorstore_path": "vectorstore/chroma",
       "data_path": "data/tulio/raw",
       "persona_file": "prompts/persona.txt",
@@ -11,3 +42,4 @@
     }
   }
 }
+

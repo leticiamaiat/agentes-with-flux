@@ -300,7 +300,7 @@ git status
 
 # Exemplo - criar .env:
 OPENAI_API_KEY=sk-...
-OLLAMA_HOST=http://localhost:11500
+OLLAMA_HOST=http://localhost:11434
 ```
 
 ---
