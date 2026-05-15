@@ -1,0 +1,32 @@
+{
+  "conversations": [
+    {
+      "timestamp": "2026-05-11T21:03:45.783609",
+      "agent_id": "tulio",
+      "agent_name": "Túlio",
+      "message": "quem eh voice",
+      "response_time": 66.86,
+      "tokens": 84
+    }
+  ],
+  "summary": {
+    "total_conversations": 1,
+    "messages_today": 1,
+    "avg_response_time": 66.86,
+    "success_rate": 100.0
+  },
+  "agents": {
+    "wilson_borges": {
+      "total_messages": 0,
+      "today_messages": 0,
+      "avg_response_time": 0.0,
+      "total_tokens": 0
+    },
+    "tulio": {
+      "total_messages": 1,
+      "today_messages": 1,
+      "avg_response_time": 66.86,
+      "total_tokens": 84
+    }
+  }
+}

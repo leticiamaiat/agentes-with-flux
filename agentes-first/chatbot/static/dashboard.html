@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IVIBE - Dashboard Analytics</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-50">
+    <div class="container mx-auto p-6">
+        <!-- Header -->
+        <div class="bg-gradient-to-r from-indigo-600 to-purple-600 text-white p-6 rounded-lg shadow-lg mb-6">
+            <h1 class="text-3xl font-bold"> IVIBE Analytics Dashboard</h1>
+            <p class="text-sm opacity-90 mt-2">Estatísticas de uso dos agentes em tempo real</p>
+        </div>
+
+        <!-- Resumo Geral -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <div class="bg-white p-6 rounded-lg shadow">
+                <div class="text-gray-500 text-sm font-semibold">Total Conversas</div>
+                <div class="text-3xl font-bold text-indigo-600" id="total-conversations">-</div>
+            </div>
+            <div class="bg-white p-6 rounded-lg shadow">
+                <div class="text-gray-500 text-sm font-semibold">Mensagens Hoje</div>
+                <div class="text-3xl font-bold text-green-600" id="messages-today">-</div>
+            </div>
+            <div class="bg-white p-6 rounded-lg shadow">
+                <div class="text-gray-500 text-sm font-semibold">Tempo Médio Resposta</div>
+                <div class="text-3xl font-bold text-purple-600" id="avg-response-time">-</div>
+            </div>
+            <div class="bg-white p-6 rounded-lg shadow">
+                <div class="text-gray-500 text-sm font-semibold">Taxa Sucesso</div>
+                <div class="text-3xl font-bold text-blue-600" id="success-rate">-</div>
+            </div>
+        </div>
+
+        <!-- Estatísticas por Agente -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+            <!-- Wilson Borges -->
+            <div class="bg-white p-6 rounded-lg shadow">
+                <h3 class="text-xl font-bold mb-4 text-indigo-600">👤 Wilson Borges</h3>
+                <div class="space-y-3">
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Total Mensagens:</span>
+                        <span class="font-bold" id="wilson-total">-</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Hoje:</span>
+                        <span class="font-bold" id="wilson-today">-</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Tempo Médio:</span>
+                        <span class="font-bold" id="wilson-avg-time">-</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Tokens Usados:</span>
+                        <span class="font-bold" id="wilson-tokens">-</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Túlio -->
+            <div class="bg-white p-6 rounded-lg shadow">
+                <h3 class="text-xl font-bold mb-4 text-purple-600">👤 Túlio</h3>
+                <div class="space-y-3">
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Total Mensagens:</span>
+                        <span class="font-bold" id="tulio-total">-</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Hoje:</span>
+                        <span class="font-bold" id="tulio-today">-</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Tempo Médio:</span>
+                        <span class="font-bold" id="tulio-avg-time">-</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Tokens Usados:</span>
+                        <span class="font-bold" id="tulio-tokens">-</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Gráficos -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+            <div class="bg-white p-6 rounded-lg shadow">
+                <h3 class="text-lg font-bold mb-4">Mensagens por Agente (7 dias)</h3>
+                <canvas id="messagesChart"></canvas>
+            </div>
+            <div class="bg-white p-6 rounded-lg shadow">
+                <h3 class="text-lg font-bold mb-4">Uso por Hora (Hoje)</h3>
+                <canvas id="hourlyChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Últimas Conversas -->
+        <div class="bg-white p-6 rounded-lg shadow">
+            <h3 class="text-lg font-bold mb-4">📝 Últimas 10 Conversas</h3>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Timestamp</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Agente</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pergunta</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Tempo</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Tokens</th>
+                        </tr>
+                    </thead>
+                    <tbody id="recent-conversations" class="bg-white divide-y divide-gray-200">
+                        <tr>
+                            <td colspan="5" class="px-6 py-4 text-center text-gray-500">Carregando...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = window.location.origin;
+        let messagesChart, hourlyChart;
+
+        // Atualizar dados a cada 10 segundos
+        setInterval(loadData, 10000);
+        loadData();
+
+        async function loadData() {
+            try {
+                const response = await fetch(`${API_URL}/analytics`);
+                const data = await response.json();
+                
+                // Resumo Geral
+                document.getElementById('total-conversations').textContent = data.summary.total_conversations;
+                document.getElementById('messages-today').textContent = data.summary.messages_today;
+                document.getElementById('avg-response-time').textContent = `${data.summary.avg_response_time}s`;
+                document.getElementById('success-rate').textContent = `${data.summary.success_rate}%`;
+
+                // Wilson Borges
+                document.getElementById('wilson-total').textContent = data.agents.wilson_borges.total_messages;
+                document.getElementById('wilson-today').textContent = data.agents.wilson_borges.today_messages;
+                document.getElementById('wilson-avg-time').textContent = `${data.agents.wilson_borges.avg_response_time}s`;
+                document.getElementById('wilson-tokens').textContent = data.agents.wilson_borges.total_tokens.toLocaleString();
+
+                // Túlio
+                document.getElementById('tulio-total').textContent = data.agents.tulio.total_messages;
+                document.getElementById('tulio-today').textContent = data.agents.tulio.today_messages;
+                document.getElementById('tulio-avg-time').textContent = `${data.agents.tulio.avg_response_time}s`;
+                document.getElementById('tulio-tokens').textContent = data.agents.tulio.total_tokens.toLocaleString();
+
+                // Últimas Conversas
+                const tbody = document.getElementById('recent-conversations');
+                tbody.innerHTML = data.recent_conversations.map(conv => `
+                    <tr>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${new Date(conv.timestamp).toLocaleString('pt-BR')}</td>
+                        <td class="px-6 py-4 whitespace-nowrap">
+                            <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${conv.agent_id === 'wilson_borges' ? 'bg-indigo-100 text-indigo-800' : 'bg-purple-100 text-purple-800'}">
+                                ${conv.agent_name}
+                            </span>
+                        </td>
+                        <td class="px-6 py-4 text-sm text-gray-900 max-w-md truncate">${conv.message}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${conv.response_time}s</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${conv.tokens}</td>
+                    </tr>
+                `).join('');
+
+                // Atualizar gráficos
+                updateCharts(data);
+            } catch (error) {
+                console.error('Erro ao carregar dados:', error);
+            }
+        }
+
+        function updateCharts(data) {
+            // Gráfico de Mensagens por Agente
+            const messagesCtx = document.getElementById('messagesChart').getContext('2d');
+            if (messagesChart) messagesChart.destroy();
+            
+            messagesChart = new Chart(messagesCtx, {
+                type: 'bar',
+                data: {
+                    labels: data.charts.daily_messages.labels,
+                    datasets: [
+                        {
+                            label: 'Wilson Borges',
+                            data: data.charts.daily_messages.wilson_borges,
+                            backgroundColor: 'rgba(99, 102, 241, 0.8)'
+                        },
+                        {
+                            label: 'Túlio',
+                            data: data.charts.daily_messages.tulio,
+                            backgroundColor: 'rgba(168, 85, 247, 0.8)'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+
+            // Gráfico de Uso por Hora
+            const hourlyCtx = document.getElementById('hourlyChart').getContext('2d');
+            if (hourlyChart) hourlyChart.destroy();
+            
+            hourlyChart = new Chart(hourlyCtx, {
+                type: 'line',
+                data: {
+                    labels: data.charts.hourly_usage.labels,
+                    datasets: [{
+                        label: 'Mensagens',
+                        data: data.charts.hourly_usage.data,
+                        borderColor: 'rgb(99, 102, 241)',
+                        backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                        tension: 0.4,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>

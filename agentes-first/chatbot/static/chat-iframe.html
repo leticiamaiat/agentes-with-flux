@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat IVIBE</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-4px); }
+        }
+        .animate-bounce { animation: bounce 1s infinite; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #a1a1a1; }
+    </style>
+</head>
+<body>
+    <div id="chat-root" class="flex flex-col h-screen bg-white"></div>
+
+    <script>
+        const API_URL = window.CHAT_API_URL || 'http://201.49.23.97:8000/chat';
+        const AGENT_NAME = window.CHAT_AGENT_NAME || 'Túlio - Assistente IVIBE';
+
+        const messages = [
+            { id: '1', text: 'Olá! Como posso ajudar?', sender: 'bot', timestamp: new Date() }
+        ];
+        let isTyping = false;
+
+        function render() {
+            const root = document.getElementById('chat-root');
+            root.innerHTML = `
+                <header class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-white">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-semibold">
+                            T
+                        </div>
+                        <div>
+                            <h1 class="text-lg font-semibold text-gray-900">${AGENT_NAME}</h1>
+                            <p class="text-xs text-gray-500">Online</p>
+                        </div>
+                    </div>
+                </header>
+
+                <div id="messages" class="flex-1 overflow-y-auto px-6 py-4 space-y-4 bg-gray-50">
+                    ${messages.map(msg => `
+                        <div class="flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}">
+                            <div class="max-w-[75%] rounded-2xl px-4 py-2.5 ${
+                                msg.sender === 'user'
+                                    ? 'bg-indigo-600 text-white rounded-br-none'
+                                    : 'bg-white text-gray-900 shadow-sm border border-gray-100 rounded-bl-none'
+                            }">
+                                <p class="text-sm whitespace-pre-wrap break-words">${msg.text}</p>
+                            </div>
+                        </div>
+                    `).join('')}
+                    
+                    ${isTyping ? `
+                        <div class="flex justify-start">
+                            <div class="bg-white text-gray-900 shadow-sm border border-gray-100 rounded-2xl rounded-bl-none px-4 py-3">
+                                <div class="flex gap-1">
+                                    <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0ms"></div>
+                                    <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 150ms"></div>
+                                    <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 300ms"></div>
+                                </div>
+                            </div>
+                        </div>
+                    ` : ''}
+                </div>
+
+                <div class="border-t border-gray-200 bg-white px-6 py-4">
+                    <form id="chat-form" class="flex items-center gap-2">
+                        <input
+                            type="text"
+                            id="chat-input"
+                            placeholder="Message..."
+                            ${isTyping ? 'disabled' : ''}
+                            class="flex-1 px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-full text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
+                        />
+                        <button
+                            type="submit"
+                            ${isTyping ? 'disabled' : ''}
+                            class="p-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                            </svg>
+                        </button>
+                    </form>
+                </div>
+            `;
+
+            const messagesDiv = document.getElementById('messages');
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+
+            const form = document.getElementById('chat-form');
+            form.addEventListener('submit', handleSubmit);
+        }
+
+        async function handleSubmit(e) {
+            e.preventDefault();
+            if (isTyping) return;
+
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            messages.push({
+                id: Date.now().toString(),
+                text: text,
+                sender: 'user',
+                timestamp: new Date()
+            });
+
+            input.value = '';
+            isTyping = true;
+            render();
+
+            try {
+                const res = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: text })
+                });
+
+                if (!res.ok) throw new Error('Erro na API');
+
+                const data = await res.json();
+                await new Promise(resolve => setTimeout(resolve, 800));
+
+                messages.push({
+                    id: (Date.now() + 1).toString(),
+                    text: data.reply || 'Desculpe, não consegui processar sua mensagem.',
+                    sender: 'bot',
+                    timestamp: new Date()
+                });
+            } catch (error) {
+                messages.push({
+                    id: (Date.now() + 1).toString(),
+                    text: 'Desculpe, ocorreu um erro. Tente novamente.',
+                    sender: 'bot',
+                    timestamp: new Date()
+                });
+            } finally {
+                isTyping = false;
+                render();
+            }
+        }
+
+        render();
+    </script>
+</body>
+</html>

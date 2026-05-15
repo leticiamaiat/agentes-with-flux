@@ -1,0 +1,17 @@
+# Adicione seus documentos aqui
+
+Coloque seus arquivos de conhecimento (PDFs, DOCX, TXT) nesta pasta.
+
+Exemplos:
+- `manual_produto.pdf`
+- `catalogo_2026.pdf`
+- `procedimentos.docx`
+- `faq.txt`
+
+Após adicionar os documentos, execute:
+
+```bash
+python ingest/ingest.py
+```
+
+Isso processará os documentos e criará o vectorstore para o RAG.

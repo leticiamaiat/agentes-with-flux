@@ -1,0 +1,13 @@
+{
+  "agents": {
+    "FLUX": {
+      "name": "Túlio",
+      "description": "Assistente Claro FLUX",
+      "vectorstore_path": "vectorstore/chroma",
+      "data_path": "data/tulio/raw",
+      "persona_file": "prompts/persona.txt",
+      "model": "neural-chat:7b",
+      "temperature": 0.1
+    }
+  }
+}

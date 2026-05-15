@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>IVIBE - Wilson Borges Chat</title>
+</head>
+<body style="margin: 0; padding: 0;">
+    
+<!-- ============================================= -->
+<!-- CÓDIGO PARA EMBEDAR NO BUBBLE                 -->
+<!-- ============================================= -->
+
+<!-- OPÇÃO 1: IFRAME COMPLETO (Recomendado) -->
+<!-- Cole este código em um elemento HTML do Bubble -->
+
+<iframe 
+  src="http://201.49.23.97/static/wilson-borges-iframe.html" 
+  width="100%" 
+  height="600px" 
+  frameborder="0"
+  style="border: none; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
+</iframe>
+
+<!-- ============================================= -->
+
+<!-- INSTRUÇÕES:
+
+1. FIREWALL: Primeiro você PRECISA liberar a porta 80 no Security Group/Firewall da VM
+   - Na sua cloud provider (AWS, Azure, etc)
+   - Abrir: porta 80 (HTTP) para 0.0.0.0/0
+   
+2. TESTAR: Depois de liberar, teste acessando diretamente:
+   http://201.49.23.97/health
+   http://201.49.23.97/static/wilson-borges-iframe.html
+   
+3. BUBBLE: 
+   - Adicione um elemento HTML
+   - Cole o código do iframe acima
+   - Ajuste width e height conforme necessário
+
+4. TÚLIO: Para adicionar o chat do Túlio:
+   - Use: http://201.49.23.97/static/tulio-iframe.html
+   - Adicione documentos em: data/tulio/raw/
+   - Execute: python ingest/ingest_multi.py tulio
+
+============================================= -->
+
+<!-- WIDGET FLUTUANTE (Alternativa) -->
+<!-- Se preferir um botão flutuante no canto da tela -->
+
+<script>
+// Configuração do widget
+window.CHAT_CONFIG = {
+    agentId: 'wilson_borges',
+    apiUrl: 'http://201.49.23.97/chat',
+    position: 'bottom-right', // ou 'bottom-left'
+    primaryColor: '#3B82F6'
+};
+</script>
+<script src="http://201.49.23.97/static/chat-widget.js"></script>
+
+<!-- ============================================= -->
+
+</body>
+</html>

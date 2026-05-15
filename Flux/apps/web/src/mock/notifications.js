@@ -1,0 +1,38 @@
+export const mockNotifications = [
+  {
+    id: "1",
+    type: "achievement",
+    title: "Progresso de interações",
+    description: "Você atingiu o número de **500 interações**. Continue assim!",
+    read: false,
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
+    icon: "trending-up",
+  },
+  {
+    id: "2",
+    type: "content",
+    title: "Novo conteúdo",
+    description: "Novo conteúdo disponível: \"Como se preparar mais para uma ...\"",
+    read: false,
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
+    icon: "file-text",
+  },
+  {
+    id: "3",
+    type: "achievement",
+    title: "Conquista desbloqueada!",
+    description: "Você completou **7 dias consecutivos** de aprendizado.",
+    read: true,
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
+    icon: "trophy",
+  },
+  {
+    id: "4",
+    type: "system",
+    title: "Atualização da plataforma",
+    description: "Novos recursos foram adicionados ao **iVibe Flux**. Confira!",
+    read: true,
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
+    icon: "zap",
+  },
+];

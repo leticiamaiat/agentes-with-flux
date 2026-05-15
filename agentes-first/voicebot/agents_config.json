@@ -1,0 +1,23 @@
+{
+  "agents": {
+    "default": {
+      "name": "Assistente de Voz",
+      "model": "llama3:8b",
+      "persona_file": "prompts/persona.txt",
+      "vectorstore_path": "vectorstore/default"
+    },
+    "wilson_borges": {
+      "name": "Wilson Borges",
+      "model": "llama3:8b",
+      "persona_file": "prompts/wilson_borges.txt",
+      "vectorstore_path": "vectorstore/wilson_borges"
+    },
+    "tulio": {
+      "name": "Túlio",
+      "model": "llama3:8b",
+      "persona_file": "prompts/tulio.txt",
+      "vectorstore_path": "vectorstore/tulio"
+    }
+  },
+  "default_agent": "default"
+}

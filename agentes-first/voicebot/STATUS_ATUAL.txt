@@ -1,0 +1,107 @@
+=================================================================
+🎤 STATUS DO VOICEBOT - 9 FEV 2026
+=================================================================
+
+❌ NÃO ESTÁ FUNCIONANDO AINDA
+❌ NÃO ESTÁ NA VM (é local, não em 201.49.23.97)
+
+-----------------------------------------------------------------
+📦 DEPENDÊNCIAS INSTALADAS:
+-----------------------------------------------------------------
+✅ FastAPI
+✅ Uvicorn  
+✅ Pydantic
+✅ Requests
+✅ Faster-Whisper (STT)
+✅ Bark TTS (voice synthesis)
+✅ Scipy, Soundfile
+⚠️  ChromaDB (instalação cancelada)
+⚠️  Sentence-Transformers (instalação cancelada)
+
+-----------------------------------------------------------------
+⚙️ O QUE FALTA:
+-----------------------------------------------------------------
+1. Instalar ChromaDB + sentence-transformers (para RAG)
+2. Verificar/instalar Ollama localmente
+3. Baixar modelo llama3:8b
+
+-----------------------------------------------------------------
+🚀 COMO FAZER FUNCIONAR:
+-----------------------------------------------------------------
+
+PASSO 1: Instalar dependências restantes
+powershell
+& "C:/Users/Letic/OneDrive/Documents/IVIS/IVIBE Agentes/.venv/Scripts/python.exe" -m pip install chromadb sentence-transformers
+
+
+PASSO 2: Verificar Ollama
+powershell
+ollama list
+# Deve mostrar llama3:8b
+# Se não tiver: ollama pull llama3:8b
+
+
+PASSO 3: Iniciar servidor
+powershell
+cd "C:\Users\Letic\OneDrive\Documents\IVIS\IVIBE Agentes\voicebot"
+& "C:/Users/Letic/OneDrive/Documents/IVIS/IVIBE Agentes/.venv/Scripts/python.exe" -m uvicorn api.main:app --host 127.0.0.1 --port 8001
+
+
+PASSO 4: Testar
+# Em outro terminal:
+curl http://localhost:8001/health
+
+# Ou abrir no navegador:
+http://localhost:8001/static/voice-chat.html
+
+-----------------------------------------------------------------
+🔍 COMPARAÇÃO COM CHATBOT:
+-----------------------------------------------------------------
+
+CHATBOT (funcionando):
+• Local: VM (201.49.23.97:8000)  
+• Acesso: ssh ubuntu@201.49.23.97
+• Input: texto
+• Output: texto
+
+VOICEBOT (em desenvolvimento):
+• Local: Sua máquina (localhost:8001)
+• Acesso: Direto local
+• Input: ÁUDIO (voz)
+• Output: ÁUDIO (voz)
+• STT: Faster-Whisper
+• TTS: Bark (10 vozes PT-BR)
+
+-----------------------------------------------------------------
+💡 OBSERVAÇÕES:
+-----------------------------------------------------------------
+
+• Voicebot NÃO foi desenhado para VM inicialmente
+• Tudo roda 100% LOCAL (sem APIs externas)
+• Primeira execução demora (download de modelos):
+  - Whisper: ~150MB
+  - Bark: ~5GB
+  - XTTS v2: ~1.8GB (alternativa)
+  
+• Bark tem 10 vozes em português predefinidas:
+  v2/pt_speaker_0 até v2/pt_speaker_9
+
+-----------------------------------------------------------------
+🎯 PRÓXIMA AÇÃO:
+-----------------------------------------------------------------
+
+Escolha uma:
+
+A) TESTAR LOCALMENTE PRIMEIRO (recomendado)
+   → Complete instalação (ChromaDB)
+   → Verifique Ollama
+   → Inicie servidor local
+   → Teste interface web
+
+B) DEPLOY NA VM (depois que funcionar local)
+   → Copiar arquivos para VM
+   → Instalar dependências na VM
+   → Configurar serviço systemd
+   → Abrir porta 8001
+
+=================================================================

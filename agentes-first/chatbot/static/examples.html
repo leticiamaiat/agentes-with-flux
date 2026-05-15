@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Exemplos de Embed - IVIBE Chat</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 40px 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 40px;
+        }
+        .section {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h2 {
+            color: #667eea;
+            margin-top: 0;
+        }
+        .code-block {
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 4px;
+            padding: 15px;
+            margin: 15px 0;
+            overflow-x: auto;
+        }
+        code {
+            font-family: 'Courier New', monospace;
+            color: #d63384;
+        }
+        .demo-iframe {
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+        .note {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 12px;
+            margin: 15px 0;
+        }
+        .copy-btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-top: 10px;
+        }
+        .copy-btn:hover {
+            background: #5568d3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 IVIBE Chat - Exemplos de Embedding</h1>
+
+        <!-- Opção 1: Iframe -->
+        <div class="section">
+            <h2>📱 Opção 1: Chat como Iframe (Página Completa)</h2>
+            <p>Use este código para incorporar o chat completo em sua página:</p>
+            
+            <div class="code-block">
+                <code>&lt;iframe<br>
+                    &nbsp;&nbsp;src="http://201.49.23.97:8000/static/chat-iframe.html"<br>
+                    &nbsp;&nbsp;width="100%"<br>
+                    &nbsp;&nbsp;style="height: 100%; min-height: 700px"<br>
+                    &nbsp;&nbsp;frameborder="0"<br>
+                &gt;&lt;/iframe&gt;</code>
+            </div>
+            <button class="copy-btn" onclick="copyIframeCode()">📋 Copiar Código</button>
+
+            <h3>Demo:</h3>
+            <iframe
+                src="http://localhost:8000/static/chat-iframe.html"
+                width="100%"
+                style="height: 600px; min-height: 500px"
+                frameborder="0"
+                class="demo-iframe"
+            ></iframe>
+
+            <div class="note">
+                <strong>💡 Dica:</strong> Ajuste o <code>min-height</code> conforme necessário para seu layout.
+            </div>
+        </div>
+
+        <!-- Opção 2: Widget -->
+        <div class="section">
+            <h2>💬 Opção 2: Widget Flutuante (Canto Inferior Direito)</h2>
+            <p>Use este código para adicionar um botão de chat flutuante em qualquer página:</p>
+            
+            <div class="code-block">
+                <code>&lt;script src="http://201.49.23.97:8000/static/chat-widget.js"&gt;&lt;/script&gt;</code>
+            </div>
+            <button class="copy-btn" onclick="copyWidgetCode()">📋 Copiar Código</button>
+
+            <h3>Como funciona:</h3>
+            <ul>
+                <li>✅ Aparece um botão roxo no canto inferior direito</li>
+                <li>✅ Clique para abrir/fechar o chat</li>
+                <li>✅ Não interfere no layout da sua página</li>
+                <li>✅ Responsivo e mobile-friendly</li>
+            </ul>
+
+            <div class="note">
+                <strong>⚠️ Importante:</strong> Coloque o script antes do fechamento da tag <code>&lt;/body&gt;</code>
+            </div>
+        </div>
+
+        <!-- Configuração -->
+        <div class="section">
+            <h2>⚙️ Configurações Avançadas</h2>
+            
+            <h3>Personalizar URL da API:</h3>
+            <div class="code-block">
+                <code>&lt;script&gt;<br>
+                    &nbsp;&nbsp;window.CHAT_API_URL = 'http://seu-dominio.com:8000/chat';<br>
+                    &nbsp;&nbsp;window.CHAT_AGENT_NAME = 'Seu Nome do Agente';<br>
+                &lt;/script&gt;<br>
+                &lt;script src="http://201.49.23.97:8000/static/chat-widget.js"&gt;&lt;/script&gt;</code>
+            </div>
+
+            <h3>Controlar o widget programaticamente:</h3>
+            <div class="code-block">
+                <code>// Abrir o chat<br>
+                window.ivibeChatWidget.open();<br><br>
+                // Fechar o chat<br>
+                window.ivibeChatWidget.close();<br><br>
+                // Alternar (abrir/fechar)<br>
+                window.ivibeChatWidget.toggle();</code>
+            </div>
+        </div>
+
+        <!-- Deploy Info -->
+        <div class="section">
+            <h2>🚀 Informações de Deploy</h2>
+            <p><strong>Servidor:</strong> Ubuntu 22.04</p>
+            <p><strong>IP:</strong> 201.49.23.97</p>
+            <p><strong>API:</strong> http://201.49.23.97:8000</p>
+            <p><strong>Status:</strong> <span id="status">Verificando...</span></p>
+
+            <script>
+                fetch('http://localhost:8000/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: 'ping' })
+                })
+                .then(() => {
+                    document.getElementById('status').innerHTML = '✅ <strong style="color: green">Online</strong>';
+                })
+                .catch(() => {
+                    document.getElementById('status').innerHTML = '❌ <strong style="color: red">Offline</strong> (Inicie o servidor)';
+                });
+            </script>
+        </div>
+    </div>
+
+    <script>
+        function copyIframeCode() {
+            const code = `<iframe
+    src="http://201.49.23.97:8000/static/chat-iframe.html"
+    width="100%"
+    style="height: 100%; min-height: 700px"
+    frameborder="0"
+></iframe>`;
+            navigator.clipboard.writeText(code);
+            alert('✅ Código do iframe copiado!');
+        }
+
+        function copyWidgetCode() {
+            const code = '<script src="http://201.49.23.97:8000/static/chat-widget.js"><\/script>';
+            navigator.clipboard.writeText(code);
+            alert('✅ Código do widget copiado!');
+        }
+    </script>
+</body>
+</html>

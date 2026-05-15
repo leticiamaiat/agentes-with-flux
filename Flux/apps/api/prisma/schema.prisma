@@ -1,0 +1,142 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  USER
+}
+
+enum IndicatorSourceType {
+  PAP_PREMIUM
+  PRODUTIVIDADE_PAP_MASSIVOS
+  UNKNOWN
+}
+
+enum IndicatorSourceStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum HistoryEventType {
+  LOGIN
+  UPLOAD
+  PROCESSING
+  DASHBOARD_VIEW
+  ALERT_GENERATED
+  INSIGHT_GENERATED
+  DIAGNOSTIC_STARTED
+}
+
+model User {
+  id               String            @id @default(uuid())
+  name             String
+  email            String            @unique
+  passwordHash     String
+  role             UserRole          @default(USER)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  indicatorSources IndicatorSource[]
+  historyEvents    HistoryEvent[]
+}
+
+model IndicatorSource {
+  id            String                  @id @default(uuid())
+  filename      String
+  originalName  String
+  sourceType    IndicatorSourceType     @default(UNKNOWN)
+  period        String?
+  status        IndicatorSourceStatus   @default(PENDING)
+  uploadedById  String?
+  uploadedBy    User?                   @relation(fields: [uploadedById], references: [id])
+  rowsImported  Int                     @default(0)
+  errorsCount   Int                     @default(0)
+  createdAt     DateTime                @default(now())
+  processedAt   DateTime?
+  metrics       IndicatorMetric[]
+  importErrors  IndicatorImportError[]
+
+  @@index([period])
+  @@index([status])
+  @@index([sourceType])
+}
+
+model IndicatorMetric {
+  id              String          @id @default(uuid())
+  sourceId        String
+  source          IndicatorSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  period          String
+  regional        String?
+  market          String?
+  partner         String?
+  agency          String?
+  channel         String?
+  product         String?
+  seller          String?
+  metricName      String
+  metricValue     Decimal         @db.Decimal(14, 4)
+  targetValue     Decimal?        @db.Decimal(14, 4)
+  achievementRate Decimal?        @db.Decimal(8, 2)
+  createdAt       DateTime        @default(now())
+
+  @@index([period])
+  @@index([metricName])
+  @@index([partner])
+  @@index([agency])
+}
+
+model IndicatorImportError {
+  id        String          @id @default(uuid())
+  sourceId  String
+  source    IndicatorSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  rowNumber Int?
+  field     String?
+  message   String
+  createdAt DateTime        @default(now())
+}
+
+model Alert {
+  id          String        @id @default(uuid())
+  type        String
+  severity    AlertSeverity @default(INFO)
+  title       String
+  description String
+  period      String?
+  regional    String?
+  partner     String?
+  agency      String?
+  product     String?
+  metricName  String?
+  read        Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+
+  @@index([period])
+  @@index([severity])
+  @@index([read])
+}
+
+model HistoryEvent {
+  id        String           @id @default(uuid())
+  userId    String?
+  user      User?            @relation(fields: [userId], references: [id])
+  type      HistoryEventType
+  title     String
+  metadata  Json?
+  createdAt DateTime         @default(now())
+
+  @@index([type])
+  @@index([createdAt])
+}
