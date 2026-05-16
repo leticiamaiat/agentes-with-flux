@@ -411,6 +411,189 @@ def get_analytics():
         return {"error": str(e)}
 
 
+# -------------------------
+# KPI storage and diagnostics
+# -------------------------
+from typing import List, Optional
+from pydantic import Field
+
+KPIS_FILE = BASE_DIR / "kpis.json"
+DIAGNOSTICS_FILE = BASE_DIR / "diagnostics.json"
+
+
+def load_json_file(path):
+    if not path.exists():
+        return []
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def save_json_file(path, data):
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+
+
+class KPIIn(BaseModel):
+    category: str
+    name: str
+    value: float
+    timestamp: Optional[str] = None
+    region: Optional[str] = None
+    partner: Optional[str] = None
+    targetValue: Optional[float] = None
+    variance: Optional[float] = None
+
+
+class KPIOut(KPIIn):
+    id: int
+
+
+class DiagnosticRequest(BaseModel):
+    kpi_ids: Optional[List[int]] = Field(default=None)
+    kpis: Optional[List[KPIIn]] = Field(default=None)
+    region: Optional[str] = None
+    partner: Optional[str] = None
+    problem: Optional[str] = None
+    urgency: Optional[str] = "MÉDIA"
+
+
+class DiagnosticResponse(BaseModel):
+    diagnosis: str
+    raw: dict
+
+
+@app.post("/kpis", response_model=KPIOut)
+def create_kpi(kpi: KPIIn):
+    items = load_json_file(KPIS_FILE)
+    next_id = max((it.get("id", 0) for it in items), default=0) + 1
+    obj = kpi.dict()
+    obj.update({"id": next_id})
+    if not obj.get("timestamp"):
+        from datetime import datetime
+        obj["timestamp"] = datetime.now().isoformat()
+    items.append(obj)
+    save_json_file(KPIS_FILE, items)
+    return obj
+
+
+@app.get("/kpis")
+def list_kpis(category: Optional[str] = None, name: Optional[str] = None, region: Optional[str] = None):
+    items = load_json_file(KPIS_FILE)
+    def matches(it):
+        if category and it.get("category") != category:
+            return False
+        if name and it.get("name") != name:
+            return False
+        if region and it.get("region") != region:
+            return False
+        return True
+    return [it for it in items if matches(it)]
+
+
+@app.post("/diagnostics", response_model=DiagnosticResponse)
+def run_diagnostic(req: DiagnosticRequest):
+    """Gerar diagnóstico automático a partir de KPIs ou dados enviados."""
+    # Reunir KPIs
+    kpis_list = []
+    stored = load_json_file(KPIS_FILE)
+    if req.kpi_ids:
+        for kid in req.kpi_ids:
+            found = next((x for x in stored if x.get("id") == kid), None)
+            if found:
+                kpis_list.append(found)
+    if req.kpis:
+        for k in req.kpis:
+            d = k.dict()
+            from datetime import datetime
+            if not d.get("timestamp"):
+                d["timestamp"] = datetime.now().isoformat()
+            kpis_list.append(d)
+
+    # If no KPIs, error
+    if not kpis_list:
+        raise HTTPException(status_code=400, detail="Nenhum KPI fornecido para diagnóstico")
+
+    # Construir contexto resumido de KPIs
+    kpi_context_lines = []
+    for k in kpis_list:
+        line = f"- {k.get('name')} ({k.get('category')}) | value={k.get('value')} | target={k.get('targetValue')} | region={k.get('region')} | partner={k.get('partner')} | variance={k.get('variance')}"
+        kpi_context_lines.append(line)
+    kpi_context = "\n".join(kpi_context_lines)
+
+    # Preparar mensagens para o agente 'diagnostico'
+    agent_conf = AGENTS_CONFIG["agents"]["diagnostico"]
+    persona_path = BASE_DIR / agent_conf["persona_file"]
+    try:
+        persona = persona_path.read_text(encoding="utf-8")
+    except Exception:
+        persona = PERSONA
+
+    user_msg = (
+        f"Por favor gere um diagnóstico estruturado com base nos KPIs abaixo:\n{kpi_context}\n\n"
+        f"Contexto adicional (region={req.region}, partner={req.partner}, problem={req.problem}, urgency={req.urgency})\n"
+        "Siga o fluxo em diagnostico.txt e gere PLANO, MATRIZ e FOLLOW-UP 30/60/90 dias."
+    )
+
+    messages = [
+        {"role": "system", "content": persona},
+        {"role": "system", "content": "=== KPI CONTEXT ===\n" + kpi_context},
+        {"role": "user", "content": user_msg}
+    ]
+
+    # Chamar Ollama
+    try:
+        response = requests.post(
+            OLLAMA_URL,
+            json={
+                "model": agent_conf["model"],
+                "messages": messages,
+                "stream": False,
+                "options": {
+                    "num_ctx": 1024,
+                    "num_predict": 400,
+                    "temperature": agent_conf.get("temperature", 0.4),
+                    "top_p": 0.92,
+                    "top_k": 40,
+                    "repeat_penalty": 1.2,
+                    "stop": ["User:", "###", "\n\nUser:", "\n\nHuman:"]
+                }
+            },
+            timeout=120
+        )
+    except requests.RequestException as e:
+        logger.error(f"Erro ao chamar Ollama para diagnóstico: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+    try:
+        ollama_response = response.json()
+    except ValueError:
+        raise HTTPException(status_code=500, detail="Resposta inválida do modelo de diagnóstico")
+
+    if "message" not in ollama_response:
+        raise HTTPException(status_code=500, detail="Resposta do modelo sem campo 'message'")
+
+    output = ollama_response["message"]["content"].strip()
+
+    # Salvar diagnóstico básico
+    diags = load_json_file(DIAGNOSTICS_FILE)
+    next_id = max((d.get("id", 0) for d in diags), default=0) + 1
+    diag_obj = {
+        "id": next_id,
+        "timestamp": __import__('datetime').datetime.now().isoformat(),
+        "kpis": kpis_list,
+        "region": req.region,
+        "partner": req.partner,
+        "problem": req.problem,
+        "urgency": req.urgency,
+        "diagnosis": output
+    }
+    diags.append(diag_obj)
+    save_json_file(DIAGNOSTICS_FILE, diags)
+
+    return DiagnosticResponse(diagnosis=output, raw=ollama_response)
+
+
 def get_chart_data(data):
     """Gera dados para os gráficos."""
     from datetime import datetime, timedelta

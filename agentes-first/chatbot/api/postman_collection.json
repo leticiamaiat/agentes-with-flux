@@ -1,0 +1,64 @@
+{
+  "info": {
+    "name": "IVIBE Chatbot - API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Create KPI",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "x-user-id", "value": "demo-user-123" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"category\": \"Performance\",\n  \"name\": \"Venda bruta\",\n  \"value\": 12000,\n  \"region\": \"NE\",\n  \"targetValue\": 15000\n}"
+        },
+        "url": { "raw": "http://localhost:8000/kpis", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["kpis"] }
+      }
+    },
+    {
+      "name": "List KPIs",
+      "request": {
+        "method": "GET",
+        "header": [ { "key": "x-user-id", "value": "demo-user-123" } ],
+        "url": { "raw": "http://localhost:8000/kpis?category=Performance", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["kpis"], "query": [ { "key": "category", "value": "Performance" } ] }
+      }
+    },
+    {
+      "name": "Run Diagnostic (by KPI IDs)",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "x-user-id", "value": "demo-user-123" } ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"kpi_ids\": [1],\n  \"region\": \"NE\",\n  \"problem\": \"Queda PDU\",\n  \"urgency\": \"ALTA\"\n}"
+        },
+        "url": { "raw": "http://localhost:8000/diagnostics", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["diagnostics"] }
+      }
+    },
+    {
+      "name": "Run Diagnostic (inline KPIs)",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "x-user-id", "value": "demo-user-123" } ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"kpis\": [ { \"category\": \"Produtividade\", \"name\": \"PDU\", \"value\": 8, \"targetValue\": 12, \"region\": \"NE\" } ],\n  \"region\": \"NE\",\n  \"problem\": \"PDU abaixo da meta\",\n  \"urgency\": \"ALTA\"\n}"
+        },
+        "url": { "raw": "http://localhost:8000/diagnostics", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["diagnostics"] }
+      }
+    },
+    {
+      "name": "Chat example",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "x-user-id", "value": "demo-user-123" } ],
+        "body": { "mode": "raw", "raw": "{ \"message\": \"Como melhorar PDU na região NE?\", \"agent_id\": \"diagnostico\" }" },
+        "url": { "raw": "http://localhost:8000/chat", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["chat"] }
+      }
+    }
+  ]
+}

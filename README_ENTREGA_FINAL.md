@@ -163,6 +163,36 @@ Contém:
 3. **Usar** `DEPLOYMENT_VM_GUIDE.md` para fazer deploy
 4. **Validar** com `VALIDATION_FINAL.md` checklist
 
+### 🔗 Integração Externa — OpenAPI & Exemplos
+
+Os desenvolvedores frontend/backend podem usar a spec OpenAPI e a coleção Postman adicionadas ao repositório:
+
+- OpenAPI: `agentes-first/chatbot/api/openapi.yaml`
+- Postman collection: `agentes-first/chatbot/api/postman_collection.json`
+
+Exemplos rápidos (substitua `https://chatbot.example.com` pelo host da VM):
+
+Criar KPI:
+```bash
+curl -X POST https://chatbot.example.com/kpis \
+  -H "Content-Type: application/json" \
+  -H "x-user-id: user-123" \
+  -d '{"category":"Performance","name":"Venda bruta","value":12000,"region":"NE","targetValue":15000}'
+```
+
+Gerar diagnóstico (por IDs):
+```bash
+curl -X POST https://chatbot.example.com/diagnostics \
+  -H "Content-Type: application/json" \
+  -H "x-user-id: user-123" \
+  -d '{"kpi_ids":[1],"region":"NE","problem":"Queda PDU","urgency":"ALTA"}'
+```
+
+Observações:
+- Sempre enviar `x-user-id` (e `Authorization: Bearer <jwt>` em chamadas servidor-a-servidor, se configurado).
+- Use `openapi.yaml` para gerar clients/SDKs e importe a coleção Postman para testes manuais.
+
+
 ### 👤 Para Product/Stakeholders
 
 1. **Revisar** `VALIDATION_FINAL.md` para conformidade

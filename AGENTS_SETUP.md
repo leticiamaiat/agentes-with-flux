@@ -237,6 +237,106 @@ GET    /agent/diagnostic/{sessionId}        - Get results
 GET    /agent/diagnostic                    - List diagnostics
 ```
 
+### KPI & Diagnostics - Contract Examples
+
+Below are concrete examples and snippets frontend/backend devs should use to interact with the chatbot VM. The OpenAPI spec and Postman collection are available at `agentes-first/chatbot/api/openapi.yaml` and `agentes-first/chatbot/api/postman_collection.json`.
+
+1) Create KPI (server stores KPI in `kpis.json`)
+
+Request (cURL):
+```bash
+curl -X POST https://chatbot.example.com/kpis \
+  -H "Content-Type: application/json" \
+  -H "x-user-id: user-123" \
+  -d '{
+    "category":"Performance",
+    "name":"Venda bruta",
+    "value":12000,
+    "region":"NE",
+    "targetValue":15000
+  }'
+```
+
+Response (201):
+```json
+{
+  "id": 1,
+  "category": "Performance",
+  "name": "Venda bruta",
+  "value": 12000,
+  "region": "NE",
+  "targetValue": 15000,
+  "timestamp": "2026-05-15T12:34:56.789Z"
+}
+```
+
+JS fetch example (frontend):
+```javascript
+await fetch(`${CHATBOT_URL}/kpis`, {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'x-user-id': userId
+  },
+  body: JSON.stringify({ category:'Performance', name:'Venda bruta', value:12000, region:'NE', targetValue:15000 }),
+  timeout: 30000
+})
+```
+
+2) List KPIs (filters supported: `category`, `name`, `region`)
+
+Request (cURL):
+```bash
+curl "https://chatbot.example.com/kpis?category=Performance" -H "x-user-id: user-123"
+```
+
+Response (200):
+```json
+[
+  { "id":1, "category":"Performance", "name":"Venda bruta", "value":12000, "region":"NE", "timestamp":"..." },
+  { "id":2, "category":"Performance", "name":"Instalação", "value":50, "region":"NE", "timestamp":"..." }
+]
+```
+
+3) Run Diagnostic (by KPI IDs)
+
+Request (cURL):
+```bash
+curl -X POST https://chatbot.example.com/diagnostics \
+  -H "Content-Type: application/json" \
+  -H "x-user-id: user-123" \
+  -d '{ "kpi_ids": [1,2], "region":"NE", "problem":"Queda PDU","urgency":"ALTA" }'
+```
+
+Or send KPIs inline (no prior save):
+```bash
+curl -X POST https://chatbot.example.com/diagnostics \
+  -H "Content-Type: application/json" \
+  -H "x-user-id: user-123" \
+  -d '{ "kpis":[{"category":"Produtividade","name":"PDU","value":8,"targetValue":12,"region":"NE"}], "region":"NE","problem":"PDU abaixo da meta","urgency":"ALTA" }'
+```
+
+Diagnostic response (200) — `diagnosis` contains the human-readable plan (text) and `raw` is the model payload:
+```json
+{
+  "diagnosis": "Resumo: PDU caiu 25%...\nCLASSIFICAÇÃO: TREINAMENTO\nPLANO: ...\nFOLLOW-UP: ...",
+  "raw": { /* full model response object */ }
+}
+```
+
+Errors (examples):
+- 400 Bad Request — missing KPIs or invalid payload
+- 401 Unauthorized — missing/invalid `x-user-id` or JWT (if enabled)
+- 504 Gateway Timeout — model timeout
+
+Notes for devs (frontend & backend):
+- Always include `x-user-id` header; backend services should also add `Authorization: Bearer <jwt>` when interacting server-to-server.
+- Recommended client timeout for diagnostic calls: 120s (model may take longer); consider async job + webhook if you need sub-10s responses.
+- Use the provided `openapi.yaml` for codegen (clients/SDKs) and import the Postman collection for manual testing.
+- For create operations that must be idempotent (e.g. KPI ingestion from ETL), attach an `Idempotency-Key` header and deduplicate on server side.
+- Validate responses: backend should verify `diagnosis` is present and persist the `raw` payload in the `diagnostics` table for audit.
+
+
 ---
 
 ## 4. Database Schema

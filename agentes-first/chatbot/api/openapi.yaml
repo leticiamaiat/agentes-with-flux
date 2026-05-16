@@ -1,0 +1,218 @@
+openapi: 3.0.3
+info:
+  title: IVIBE Chatbot API
+  version: "1.0.0"
+  description: API specification for the IVIBE chatbot service (agents PAP, Empresas, Diagnóstico). Includes KPI and diagnostics endpoints.
+servers:
+  - url: https://{host}
+    variables:
+      host:
+        default: localhost:8000
+        description: Host where the chatbot service is running
+paths:
+  /chat:
+    post:
+      summary: Send message to agent
+      tags: [chat]
+      parameters:
+        - name: x-user-id
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: Chat response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+
+  /agents:
+    get:
+      summary: List available agents
+      tags: [agents]
+      responses:
+        '200':
+          description: Agents list
+
+  /health:
+    get:
+      summary: Health check
+      tags: [health]
+      responses:
+        '200':
+          description: OK
+
+  /analytics:
+    get:
+      summary: Get analytics data
+      tags: [analytics]
+      responses:
+        '200':
+          description: Analytics JSON
+
+  /kpis:
+    post:
+      summary: Create a KPI entry
+      tags: [kpis]
+      parameters:
+        - name: x-user-id
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KPIIn'
+      responses:
+        '201':
+          description: KPI created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KPIOut'
+    get:
+      summary: List KPI entries
+      tags: [kpis]
+      parameters:
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: region
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: KPI list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KPIOut'
+
+  /diagnostics:
+    post:
+      summary: Run automatic diagnostic based on KPIs
+      tags: [diagnostics]
+      parameters:
+        - name: x-user-id
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiagnosticRequest'
+      responses:
+        '200':
+          description: Diagnostic result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticResponse'
+
+components:
+  schemas:
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        agent_id:
+          type: string
+          description: Agent identifier (pap|empresas|diagnostico)
+
+    ChatResponse:
+      type: object
+      properties:
+        reply:
+          type: string
+        agent_name:
+          type: string
+        agent_id:
+          type: string
+
+    KPIIn:
+      type: object
+      required: [category, name, value]
+      properties:
+        category:
+          type: string
+        name:
+          type: string
+        value:
+          type: number
+        timestamp:
+          type: string
+          format: date-time
+        region:
+          type: string
+        partner:
+          type: string
+        targetValue:
+          type: number
+        variance:
+          type: number
+
+    KPIOut:
+      allOf:
+        - $ref: '#/components/schemas/KPIIn'
+        - type: object
+          properties:
+            id:
+              type: integer
+
+    DiagnosticRequest:
+      type: object
+      properties:
+        kpi_ids:
+          type: array
+          items:
+            type: integer
+        kpis:
+          type: array
+          items:
+            $ref: '#/components/schemas/KPIIn'
+        region:
+          type: string
+        partner:
+          type: string
+        problem:
+          type: string
+        urgency:
+          type: string
+
+    DiagnosticResponse:
+      type: object
+      properties:
+        diagnosis:
+          type: string
+        raw:
+          type: object
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
