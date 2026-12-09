@@ -5,9 +5,12 @@ Mesmo molde das APIs voicebot e pharlab: uvicorn local + túnel Cloudflare nomea
 | Item | Valor |
 |---|---|
 | URL pública | https://flux.multiagents.biz |
-| API local | http://127.0.0.1:8003 (`/chat`, `/health`, `/agents`) |
-| Modelo | `gemma4:12b` no Ollama local (`think: false`) |
-| venv | `C:\flux-venv\venv` (Python 3.10, fora do OneDrive) |
+| API local | http://127.0.0.1:8003 (`/chat`, `/voice-chat`, `/health`, `/agents`, `/docs`) |
+| Contrato | [../../API_FLUX.md](../../API_FLUX.md) |
+| Modelo | `gemma3:12b` no Ollama local, `num_ctx` 8192, `keep_alive` -1m (o mesmo modelo da Claro e do Pharlab: não troca modelo na VRAM) |
+| Voz | Whisper `small` na CPU (int8); XTTS v2 na GPU, carregado no 1º pedido com áudio e liberado após 10 min sem uso (~1,8 GB) |
+| Voz clonada (pt) | `data/voice_samples/voz_ptbr_referencia.wav` (fora do git; cópia da referência da API da Claro). Sem o arquivo, usa a voz "Ana Florence" |
+| venv | `C:\flux-venv\venv` (Python 3.10, fora do OneDrive), pacotes em `requirements-flux.txt` |
 | Scripts/logs | `C:\flux-service\` (`logs\api.log`, `logs\tunnel.log`, UTF-16) |
 | Túnel | `flux` (`C:\Users\Usuario\.cloudflared\flux.yml`) |
 | Tarefas | `Flux-API`, `Flux-Tunnel` (gatilho no logon; a máquina tem logon automático) |
@@ -16,9 +19,12 @@ Mesmo molde das APIs voicebot e pharlab: uvicorn local + túnel Cloudflare nomea
 ## Reinstalar do zero
 
 ```powershell
-# 1. venv
+# 1. venv (torch CUDA 12.8, coqui-tts, faster-whisper; ~6 GB)
 & "$env:LOCALAPPDATA\Programs\Python\Python310\python.exe" -m venv C:\flux-venv\venv
-C:\flux-venv\venv\Scripts\python.exe -m pip install "chromadb==1.5.9" "sentence-transformers==5.6.0" pypdf python-docx tqdm fastapi uvicorn requests python-dotenv
+C:\flux-venv\venv\Scripts\python.exe -m pip install -r deploy\windows\requirements-flux.txt
+# voz clonada em português (opcional; fora do git)
+New-Item -ItemType Directory -Force data\voice_samples
+Copy-Item <voicebot>\data\voice_samples\voz_ptbr_referencia.wav data\voice_samples\
 
 # 2. ingestão (arquivos em data/shared/raw, fora do git)
 cd agentes-first\chatbot
@@ -49,3 +55,6 @@ foreach ($p in @(@('Pharlab-API','Flux-API','C:\pharlab-service\start-api.ps1','
 - Reiniciar a API após mudar código/config: encerrar o `python` da porta 8003; o supervisor sobe de novo em 5 s.
 - `agents_config.json` inválido derruba a API em loop (ver `C:\flux-service\logs\api.log`).
 - Reingestão: rodar o passo 2 de novo (apaga e recria `vectorstore/flux`) e reiniciar a API.
+- A agenda (`atd26_sessions_agenda.txt`) e as keynotes (`atd_knowledge_base.txt`) também são lidas direto de `data/shared/raw` (filtro por data/período/tema): trocar esses arquivos exige reiniciar a API.
+- Variáveis da voz (em `start-api.ps1`): `FLUX_WHISPER_MODEL`, `FLUX_WHISPER_DEVICE`, `FLUX_TTS_IDLE_MINUTES` (0 = nunca libera a GPU), `FLUX_TTS_DEVICE`, `FLUX_TTS_SPEAKER`, `FLUX_TTS_SPEAKER_WAV`.
+- Compatibilidade (igual à API da Claro): `api/flux_voice.py` aplica o shim `isin_mps_friendly` (coqui-tts 0.27 + transformers 5.x), `torch.load(weights_only=False)` e fallback do `torchaudio.load` para soundfile antes de importar o TTS. `import TTS` direto, sem isso, falha.

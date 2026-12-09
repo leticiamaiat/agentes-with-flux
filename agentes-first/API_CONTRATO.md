@@ -1,5 +1,9 @@
 # 📋 Contrato da API - Frontend & Backend do Agente
 
+> **Desatualizado.** Este documento descreve a API antiga da IVIBE, com os agentes `pap`, `empresas` e `diagnostico`.
+> A API em produção é a do agente Flux (`https://flux.multiagents.biz`). O contrato atual, com texto e voz, está em
+> [chatbot/API_FLUX.md](chatbot/API_FLUX.md).
+
 Documentação completa sobre o que o **Frontend precisa enviar** e o **Backend precisa receber** para o sistema de agentes (Chatbot e Voicebot).
 
 ---

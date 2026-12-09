@@ -1,73 +1,152 @@
-openapi: 3.0.3
+# Gerado a partir de GET /openapi.json da Flux API (FastAPI). Não edite à mão:
+# regenere com a API no ar. Contrato comentado: ../API_FLUX.md
+openapi: 3.1.0
 info:
-  title: IVIBE Chatbot API
-  version: "1.0.0"
-  description: API specification for the IVIBE chatbot service (agents PAP, Empresas, Diagnóstico). Includes KPI and diagnostics endpoints.
+  title: Flux API
+  description: '
+
+    Assistente do evento **ATD26**: agenda, sessões, palestrantes, participantes, trilhas e expositores.
+
+
+    * **Texto**: `POST /chat` com `{"message": "..."}`.
+
+    * **Voz**: `POST /voice-chat` (multipart) com o arquivo de áudio; devolve JSON ou áudio WAV.
+
+    * Responde no idioma da pergunta (português, inglês, espanhol ou italiano).
+
+    * No texto, listas (agenda, sessões, expositores...) vêm em **tabela markdown**: o front deve renderizar markdown.
+
+    * Sem estado: para continuidade, envie `history` com os turnos anteriores.
+
+
+    Documentação completa: `agentes-first/chatbot/API_FLUX.md` no repositório.
+
+    '
+  version: 2.0.0
 servers:
-  - url: https://{host}
-    variables:
-      host:
-        default: localhost:8000
-        description: Host where the chatbot service is running
+- url: https://flux.multiagents.biz
+  description: Produção
+- url: http://127.0.0.1:8003
+  description: Local (no servidor)
 paths:
   /chat:
     post:
-      summary: Send message to agent
-      tags: [chat]
-      parameters:
-        - name: x-user-id
-          in: header
-          required: true
-          schema:
-            type: string
+      tags:
+      - chat
+      summary: Pergunta por texto
+      description: 'Envia uma pergunta em texto ao agente e recebe a resposta.
+
+
+        A resposta segue o idioma da pergunta. Perguntas sobre agenda, sessões, palestrantes,
+
+        expositores etc. vêm com **tabela markdown**.'
+      operationId: chat_chat_post
       requestBody:
-        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/ChatRequest'
+        required: true
       responses:
         '200':
-          description: Chat response
+          description: Successful Response
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChatResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /voice-chat:
+    post:
+      tags:
+      - chat
+      summary: Pergunta por voz
+      description: "Mesmo contrato do `/voice-chat` da API da Claro: transcreve o áudio (Whisper), responde\ncom o agente\
+        \ e, se `return_audio=true`, devolve a resposta falada (Coqui XTTS v2).\n\n* O idioma é detectado no áudio (pt, en,\
+        \ es ou it) e a resposta sai nesse idioma.\n* `return_audio=false`: JSON com `transcription` e `reply` (texto normal,\
+        \ com tabelas).\n* `return_audio=true`: WAV. A resposta é gerada para fala (sem tabela, até ~5 frases);\n  o texto\
+        \ vem nos headers `X-Reply-B64` e `X-Transcription-B64` (UTF-8 em base64)."
+      operationId: voice_chat_voice_chat_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_voice_chat_voice_chat_post'
+        required: true
+      responses:
+        '200':
+          description: JSON (padrão) ou, com `return_audio=true`, áudio WAV da resposta falada.
+          content:
+            application/json:
+              schema: {}
+              example:
+                transcription: Quais sessões sobre IA existem?
+                reply: 'Encontrei as seguintes sessões...
 
+
+                  | Sessão | Horário | Local | Trilha/Categoria |
+
+                  |---|---|---|---|
+
+                  | ... |'
+                agent_name: Flux
+                agent_id: flux
+                language: pt
+                response_time: 6.2
+            audio/wav: {}
+        '422':
+          description: Nenhuma fala reconhecida no áudio.
   /agents:
     get:
-      summary: List available agents
-      tags: [agents]
+      tags:
+      - status
+      summary: Agentes disponíveis
+      description: "Lista todos os agentes disponíveis.\n\nReturns:\n    dict: Dicionário com informações de cada agente"
+      operationId: list_agents_agents_get
       responses:
         '200':
-          description: Agents list
-
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
   /health:
     get:
-      summary: Health check
-      tags: [health]
+      tags:
+      - status
+      summary: Saúde da API
+      description: 'Status da API (usado pelo monitor do servidor). `voice` mostra se Whisper/XTTS já estão carregados:
+
+        o XTTS só carrega no primeiro pedido com `return_audio=true` e é liberado após alguns minutos sem uso.'
+      operationId: health_health_get
       responses:
         '200':
-          description: OK
-
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
   /analytics:
     get:
-      summary: Get analytics data
-      tags: [analytics]
+      tags:
+      - legado
+      summary: Get Analytics
+      description: Retorna estatísticas de uso dos agentes.
+      operationId: get_analytics_analytics_get
       responses:
         '200':
-          description: Analytics JSON
-
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
   /kpis:
     post:
-      summary: Create a KPI entry
-      tags: [kpis]
-      parameters:
-        - name: x-user-id
-          in: header
-          required: true
-          schema:
-            type: string
+      tags:
+      - legado
+      summary: Create Kpi
+      operationId: create_kpi_kpis_post
       requestBody:
         required: true
         content:
@@ -75,144 +154,412 @@ paths:
             schema:
               $ref: '#/components/schemas/KPIIn'
       responses:
-        '201':
-          description: KPI created
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/KPIOut'
-    get:
-      summary: List KPI entries
-      tags: [kpis]
-      parameters:
-        - name: category
-          in: query
-          schema:
-            type: string
-        - name: name
-          in: query
-          schema:
-            type: string
-        - name: region
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: KPI list
+        '422':
+          description: Validation Error
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/KPIOut'
-
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - legado
+      summary: List Kpis
+      operationId: list_kpis_kpis_get
+      parameters:
+      - name: category
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+      - name: name
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+      - name: region
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /diagnostics:
     post:
-      summary: Run automatic diagnostic based on KPIs
-      tags: [diagnostics]
-      parameters:
-        - name: x-user-id
-          in: header
-          required: true
-          schema:
-            type: string
+      tags:
+      - legado
+      summary: Run Diagnostic
+      description: Gerar diagnóstico automático a partir de KPIs ou dados enviados.
+      operationId: run_diagnostic_diagnostics_post
       requestBody:
-        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/DiagnosticRequest'
+        required: true
       responses:
         '200':
-          description: Diagnostic result
+          description: Successful Response
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DiagnosticResponse'
-
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
-    ChatRequest:
+    Body_voice_chat_voice_chat_post:
+      properties:
+        audio:
+          type: string
+          contentMediaType: application/octet-stream
+          title: Audio
+          description: Áudio da pergunta (WAV, MP3, OGG, WEBM, M4A...).
+        agent_id:
+          type: string
+          title: Agent Id
+          description: Agente. Hoje só existe "flux".
+          default: flux
+        return_audio:
+          type: string
+          title: Return Audio
+          description: '"true" devolve WAV com a resposta falada; "false" devolve JSON.'
+          default: 'false'
+        history:
+          type: string
+          title: History
+          description: 'JSON com turnos anteriores: [{"role": "user"|"assistant", "content": "..."}]'
+          default: '[]'
       type: object
-      required: [message]
+      required:
+      - audio
+      title: Body_voice_chat_voice_chat_post
+    ChatRequest:
       properties:
         message:
           type: string
+          title: Message
+          description: Pergunta do usuário, em qualquer idioma suportado.
+          examples:
+          - Qual a agenda do dia 18 de maio de manhã?
         agent_id:
           type: string
-          description: Agent identifier (pap|empresas|diagnostico)
-
-    ChatResponse:
+          title: Agent Id
+          description: Agente. Hoje só existe "flux" (padrão).
+          default: flux
+          examples:
+          - flux
+        history:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/HistoryItem'
+            type: array
+          - type: 'null'
+          title: History
+          description: Turnos anteriores, do mais antigo ao mais recente. Só os últimos 8 são usados.
+        establishmentId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Establishmentid
+          deprecated: true
+        establishmentName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Establishmentname
+          deprecated: true
+        segment:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Segment
+          deprecated: true
+        score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Score
+          deprecated: true
+        temperature:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Temperature
+          deprecated: true
+        contactStatus:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Contactstatus
+          deprecated: true
+        lastInteraction:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastinteraction
+          deprecated: true
       type: object
+      required:
+      - message
+      title: ChatRequest
+    ChatResponse:
       properties:
         reply:
           type: string
+          title: Reply
+          description: Resposta em markdown (pode conter tabela).
         agent_name:
           type: string
+          title: Agent Name
+          examples:
+          - Flux
         agent_id:
           type: string
-
-    KPIIn:
+          title: Agent Id
+          examples:
+          - flux
+        language:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Language
+          description: 'Idioma da resposta: pt, en, es ou it.'
+          examples:
+          - pt
       type: object
-      required: [category, name, value]
-      properties:
-        category:
-          type: string
-        name:
-          type: string
-        value:
-          type: number
-        timestamp:
-          type: string
-          format: date-time
-        region:
-          type: string
-        partner:
-          type: string
-        targetValue:
-          type: number
-        variance:
-          type: number
-
-    KPIOut:
-      allOf:
-        - $ref: '#/components/schemas/KPIIn'
-        - type: object
-          properties:
-            id:
-              type: integer
-
+      required:
+      - reply
+      - agent_name
+      - agent_id
+      title: ChatResponse
     DiagnosticRequest:
-      type: object
       properties:
         kpi_ids:
-          type: array
-          items:
-            type: integer
+          anyOf:
+          - items:
+              type: integer
+            type: array
+          - type: 'null'
+          title: Kpi Ids
         kpis:
-          type: array
-          items:
-            $ref: '#/components/schemas/KPIIn'
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/KPIIn'
+            type: array
+          - type: 'null'
+          title: Kpis
         region:
-          type: string
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region
         partner:
-          type: string
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Partner
         problem:
-          type: string
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Problem
         urgency:
-          type: string
-
-    DiagnosticResponse:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Urgency
+          default: MÉDIA
       type: object
+      title: DiagnosticRequest
+    DiagnosticResponse:
       properties:
         diagnosis:
           type: string
+          title: Diagnosis
         raw:
+          additionalProperties: true
           type: object
-
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+          title: Raw
+      type: object
+      required:
+      - diagnosis
+      - raw
+      title: DiagnosticResponse
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    HistoryItem:
+      properties:
+        role:
+          type: string
+          title: Role
+          description: '"user" ou "assistant"'
+          examples:
+          - user
+        content:
+          type: string
+          title: Content
+          description: Texto do turno
+          examples:
+          - Quais sessões sobre IA existem?
+      type: object
+      required:
+      - role
+      - content
+      title: HistoryItem
+    KPIIn:
+      properties:
+        category:
+          type: string
+          title: Category
+        name:
+          type: string
+          title: Name
+        value:
+          type: number
+          title: Value
+        timestamp:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Timestamp
+        region:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region
+        partner:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Partner
+        targetValue:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Targetvalue
+        variance:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Variance
+      type: object
+      required:
+      - category
+      - name
+      - value
+      title: KPIIn
+    KPIOut:
+      properties:
+        category:
+          type: string
+          title: Category
+        name:
+          type: string
+          title: Name
+        value:
+          type: number
+          title: Value
+        timestamp:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Timestamp
+        region:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region
+        partner:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Partner
+        targetValue:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Targetvalue
+        variance:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Variance
+        id:
+          type: integer
+          title: Id
+      type: object
+      required:
+      - category
+      - name
+      - value
+      - id
+      title: KPIOut
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+tags:
+- name: chat
+  description: Perguntas ao agente Flux por texto ou voz.
+- name: status
+  description: Saúde da API e agentes disponíveis.
+- name: legado
+  description: Rotas herdadas da API IVIBE; não fazem parte do contrato do Flux.

@@ -10,7 +10,9 @@ Responsabilidades:
 Modelo de embeddings: paraphrase-multilingual-MiniLM-L12-v2 (PT-BR friendly)
 """
 
+import json
 import re
+from functools import lru_cache
 from pathlib import Path
 import chromadb
 from sentence_transformers import SentenceTransformer
@@ -40,6 +42,8 @@ SPEAKER_SOURCES = {"atd26_speakers.txt"}
 SCHEDULE_SOURCES = {"atd26_sessions_agenda.txt", "atd_conference_rag.txt", "atd_knowledge_base.txt"}
 EXHIBITOR_SOURCES = {"atd26_exhibitors.txt", "atd26_showspecials.txt"}
 ATTENDEE_SOURCES = {"ATD26_Attendee_Dashboard.txt"}
+# Keynotes (sessões gerais) não estão na agenda JSON: aparecem nas páginas da conferência.
+KEYNOTE_SOURCES = {"atd_conference_rag.txt", "atd_knowledge_base.txt"}
 EVENT_GENERIC_SOURCES = {
     "atd26_exhibitors.txt", "atd26_sessions_agenda.txt", "atd26_showspecials.txt",
     "atd26_speakers.txt", "atd_conference_rag.txt", "atd_knowledge_base.txt",
@@ -47,7 +51,7 @@ EVENT_GENERIC_SOURCES = {
 
 SPEAKER_KEYWORDS = (
     "palestrante", "palestrantes", "speaker", "speakers",
-    "keynote", "mainstage", "apresentador", "apresentadores",
+    "apresentador", "apresentadores",
     # ES / IT
     "ponente", "ponentes", "conferencista", "conferencistas", "orador", "oradores",
     "relatore", "relatori", "relatrice", "relatrici",
@@ -63,15 +67,22 @@ SCHEDULE_KEYWORDS = (
     "começa", "termina", "início", "inicio", "fim",
     "manhã", "manha", "tarde", "noite", "morning", "afternoon", "evening",
     "trilha", "trilhas", "track", "tracks",
+    "palestra", "palestras", "talk", "talks", "workshop", "workshops", "apresentação", "apresentações",
     # ES / IT
+    "charla", "charlas", "taller", "talleres", "intervento", "interventi",
     "sesión", "sesion", "sesiones", "sessione", "sessioni", "programma",
     "orario", "orari", "hoy", "mañana", "oggi", "domani",
     "lunes", "martes", "miércoles", "jueves", "viernes",
     "lunedì", "martedì", "mercoledì", "giovedì", "venerdì",
 )
+KEYNOTE_KEYWORDS = (
+    "keynote", "keynotes", "mainstage", "main stage", "general session", "general sessions",
+    "sessão geral", "sessões gerais", "sessao geral", "plenária", "plenaria",
+    "sesión general", "sesiones generales", "sessione plenaria",
+)
 EXHIBITOR_KEYWORDS = (
     "expositor", "expositores", "exhibitor", "exhibitors",
-    "stand", "booth", "showspecial", "show special", "show specials",
+    "stand", "stands", "estande", "estandes", "booth", "booths", "showspecial", "show special", "show specials",
     "patrocinador", "patrocinadores", "sponsor", "sponsors",
     # IT (ES usa "expositor(es)", já coberto)
     "espositore", "espositori", "stand espositivo",
@@ -120,6 +131,8 @@ def _route_sources(query: str):
     que ATD26_Attendee_Dashboard.txt (lista de participantes) seja confundido com
     a lista de palestrantes (atd26_speakers.txt).
     """
+    if _match_any(query, KEYNOTE_KEYWORDS):
+        return KEYNOTE_SOURCES
     if _match_any(query, SPEAKER_KEYWORDS):
         return SPEAKER_SOURCES
     if _match_any(query, EXHIBITOR_KEYWORDS):
@@ -179,6 +192,8 @@ def _expand_query(query: str, sources):
         return f"{query} attendee participant registered name organization session"
     if sources == SCHEDULE_SOURCES:
         return f"{query} session date time speaker agenda track keynote workshop"
+    if sources == KEYNOTE_SOURCES:
+        return f"{query} keynote speaker general session ATD26 conference"
     return query
 
 
@@ -254,6 +269,9 @@ _KEYWORD_STOPWORDS = {
     "attendees", "partecipanti", "evento", "eventos", "event", "events", "dell", "della",
     "agenda", "programação", "programacao", "programa", "programma", "trilha", "trilhas",
     "track", "tracks", "existem", "existe", "available", "disponíveis", "disponiveis",
+    "palestra", "palestras", "talk", "talks", "workshop", "workshops", "charla", "charlas",
+    "keynote", "keynotes", "acontece", "acontecem", "haverá", "havera", "alguma", "algum",
+    "estande", "estandes", "stand", "stands", "booth", "booths",
     "disponibles", "disponibili", "there", "temas", "tema", "theme", "themes",
     "alguns", "algumas", "algunos", "algunas", "alcuni", "alcune", "quali", "sono",
     "cuáles", "cuales", "quiénes", "quienes", "hoje", "hoy", "oggi", "amanhã", "amanha",
@@ -346,6 +364,9 @@ _DAY_MONTH_RE = re.compile(
 )
 _MONTH_DAY_RE = re.compile(r"\b(" + _MONTH_ALT + r")\s*(\d{1,2})(?:st|nd|rd|th)?\b", re.IGNORECASE)
 _NUMERIC_DATE_RE = re.compile(r"\b(\d{1,2})[/.](\d{1,2})(?:[/.]\d{2,4})?\b")
+# "dia 20", "día 20", "giorno 20", "the 20th": sem mês. Dias do evento (17–20) = maio; outros, o mês atual.
+_DAY_ONLY_RE = re.compile(r"\b(?:dia|día|giorno|day)\s+(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th)\b", re.IGNORECASE)
+EVENT_MONTH, EVENT_DAYS = 5, range(17, 21)
 
 # Ordem importa: "depois de amanhã" antes de "amanhã". Em ES, "la/esta mañana" = manhã (período).
 _RELATIVE_DAYS = [
@@ -365,11 +386,42 @@ _PERIODS = [
 
 def _date_token(query: str):
     """'18 de maio' / 'May 18' / '18/05' / 'amanhã' → '-05-18T'. Sem data → None."""
+    parsed = _parse_date(query)
+    return f"-{parsed[0]:02d}-{parsed[1]:02d}T" if parsed else None
+
+
+def date_lookup(query: str, vectorstore_path: str):
+    """Para o modo event: se a pergunta cita uma data, diz qual, se é relativa
+    (hoje/amanhã...) e se a agenda tem sessões nela. Sem data → None.
+
+    Serve para o código dar ao modelo uma instrução determinística, em vez de
+    deixá-lo decidir sozinho se menciona "hoje" ou se há registros na data.
+    """
+    parsed = _parse_date(query)
+    if not parsed:
+        return None
+    month, day, relative = parsed
+    token = f"-{month:02d}-{day:02d}T"
+    try:
+        client = chromadb.PersistentClient(path=str(BASE_DIR / vectorstore_path))
+        got = client.get_or_create_collection(name=COLLECTION_NAME).get(
+            where={"source": AGENDA_SOURCE}, where_document={"$contains": token}, limit=1, include=[]
+        )
+        has_sessions = bool(got.get("ids"))
+    except Exception as e:
+        print(f"Erro ao consultar a agenda ({vectorstore_path}): {e}")
+        has_sessions = True  # na dúvida, deixa o modelo decidir pelos dados
+    return {"month": month, "day": day, "relative": relative, "has_sessions": has_sessions}
+
+
+def _parse_date(query: str):
+    """Retorna (mês, dia, relativa?) ou None."""
     if not query:
         return None
     from datetime import date, timedelta
 
     month = day = None
+    relative = False
     m = _DAY_MONTH_RE.search(query)
     if m:
         day, month = int(m.group(1)), _MONTHS[m.group(2).lower()]
@@ -383,17 +435,27 @@ def _date_token(query: str):
                 a, b = int(m.group(1)), int(m.group(2))
                 # dd/mm por padrão (PT/ES/IT); se o segundo número > 12, é mm/dd.
                 day, month = (b, a) if b > 12 and a <= 12 else (a, b)
+            else:
+                m = _DAY_ONLY_RE.search(query)
+                if m:
+                    day = int(m.group(1) or m.group(2))
+                    month = EVENT_MONTH if day in EVENT_DAYS else date.today().month
 
     if month is None:
         for pattern, offset in _RELATIVE_DAYS:
             if pattern.search(query):
                 d = date.today() + timedelta(days=offset)
-                month, day = d.month, d.day
+                month, day, relative = d.month, d.day, True
                 break
 
     if month is None or not (1 <= month <= 12 and 1 <= day <= 31):
         return None
-    return f"-{month:02d}-{day:02d}T"
+    return month, day, relative
+
+
+def parse_query_date(query: str):
+    """(mês, dia, relativa?) da pergunta, ou None. Público para o main.py."""
+    return _parse_date(query)
 
 
 def _period_hours(query: str):
@@ -496,7 +558,9 @@ def _query_collection(collection, query: str, k: int):
 
     # Busca dirigida por substring para acrônimos/nomes específicos.
     # Tenta variantes de case porque Chroma `$contains` é case-sensitive.
-    specific = _extract_specific_term(query)
+    # "KEYNOTE" em maiúsculas pega a página dos keynotes (dia, horário, nome); "keynote" sozinho
+    # cai em termos de inscrição e depoimentos.
+    specific = "KEYNOTE" if sources == KEYNOTE_SOURCES else _extract_specific_term(query)
     if specific:
         for variant in _term_variants(specific):
             substring_results = collection.query(
@@ -526,6 +590,232 @@ def _query_collection(collection, query: str, k: int):
     return results
 
 
+# =========================
+# Agenda estruturada (modo event)
+# =========================
+# A agenda é um JSON pequeno (≈250 sessões): filtrar em Python por data/período/tema e
+# mandar uma linha por sessão dá ao modelo dados limpos. Pedaços de JSON cortados no meio
+# (chunks do Chroma) faziam o gemma3 trocar horário e local entre sessões.
+# As keynotes não estão na agenda: vêm da página de keynotes da base da conferência.
+
+RAW_DATA_DIR = BASE_DIR / "data" / "shared" / "raw"
+KEYNOTE_PAGE_SOURCE = "atd_knowledge_base.txt"
+MAX_AGENDA_LINES_WITH_DESCRIPTION = 12
+# Tabela com mais linhas passa de 20 s no gemma3 e estoura o num_predict: manda as primeiras
+# e o total; o modelo informa o total e oferece filtrar.
+MAX_AGENDA_ROWS = 12
+# Ordem dentro do dia: conteúdo primeiro, depois atividades da EXPO, por último serviços.
+_TYPE_PRIORITY = {"EXPO Happenings": 1, "ATD Resources & Services": 2}
+
+_WEEKDAY_NAMES = {
+    "SUNDAY": "domingo / Sunday / domingo / domenica",
+    "MONDAY": "segunda-feira / Monday / lunes / lunedì",
+    "TUESDAY": "terça-feira / Tuesday / martes / martedì",
+    "WEDNESDAY": "quarta-feira / Wednesday / miércoles / mercoledì",
+    "THURSDAY": "quinta-feira / Thursday / jueves / giovedì",
+    "FRIDAY": "sexta-feira / Friday / viernes / venerdì",
+    "SATURDAY": "sábado / Saturday / sábado / sabato",
+}
+_KEYNOTE_HEAD_RE = re.compile(
+    r"##\s*([^#\\\n]+?)\s*(?:\\n|\n)+#####\s*([A-Z]+) KEYNOTE \| ([A-Z]+) (\d{1,2}), (\d{4}) \| ([^\\\n]+)"
+)
+_KEYNOTE_TITLE_RE = re.compile(r"KEYNOTE SESSION DESCRIPTION(?:\\n|\n)+###\s*([^\\\n]+)")
+_AI_WORD_RE = re.compile(r"\bAI\b")
+
+
+@lru_cache(maxsize=1)
+def _agenda_sessions():
+    try:
+        return json.loads((RAW_DATA_DIR / AGENDA_SOURCE).read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"Agenda estruturada indisponível: {e}")
+        return []
+
+
+def _start_hour(time_text: str):
+    """'8-9:30 AM' → 8; '4:30-6 PM' → 16; '11:30 AM-12:30 PM' → 11."""
+    m = re.match(r"\s*(\d{1,2})(?::\d\d)?\s*(AM|PM)?\s*-\s*\d{1,2}(?::\d\d)?\s*(AM|PM)", time_text or "")
+    if not m:
+        return None
+    return int(m.group(1)) % 12 + (12 if (m.group(2) or m.group(3)) == "PM" else 0)
+
+
+@lru_cache(maxsize=1)
+def keynotes():
+    """Lista de keynotes: [{date, weekday, time, hour, name, title}] em ordem cronológica."""
+    try:
+        text = (RAW_DATA_DIR / KEYNOTE_PAGE_SOURCE).read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        print(f"Keynotes indisponíveis: {e}")
+        return []
+    i = text.find("ATD26 KEYNOTES")
+    if i < 0:
+        return []
+    seg = text[i:i + 30000]
+    heads = list(_KEYNOTE_HEAD_RE.finditer(seg))
+    result = []
+    for n, m in enumerate(heads):
+        name, weekday, month_name, day, year, time_text = m.groups()
+        month = _MONTHS.get(month_name.lower())
+        if not month:
+            continue
+        end = heads[n + 1].start() if n + 1 < len(heads) else len(seg)
+        t = _KEYNOTE_TITLE_RE.search(seg, m.end(), end)
+        result.append({
+            "date": f"{year}-{month:02d}-{int(day):02d}",
+            "weekday": weekday,
+            "time": time_text.strip(),
+            "hour": _start_hour(time_text),
+            "name": name.title() if name.isupper() else name,
+            "title": t.group(1).strip() if t else "",
+        })
+    return sorted(result, key=lambda k: (k["date"], k["hour"] or 0))
+
+
+def _dmy(iso_date: str) -> str:
+    """'2026-05-18' → '18/05/2026' (dia > 12 em todo o evento: sem ambiguidade em inglês)."""
+    return f"{iso_date[8:10]}/{iso_date[5:7]}/{iso_date[:4]}" if len(iso_date) >= 10 else iso_date
+
+
+def _keynote_line(k: dict, opening: bool = False) -> str:
+    title = f" | Título: {k['title']}" if k["title"] else ""
+    label = "KEYNOTE DE ABERTURA (opening keynote)" if opening else "KEYNOTE"
+    return (f"{label} {_dmy(k['date'])} ({_WEEKDAY_NAMES.get(k['weekday'], k['weekday'])}) {k['time']} | "
+            f"Keynote speaker: {k['name']}{title} | Local: ATD Mainstage")
+
+
+def keynote_summary() -> str:
+    items = keynotes()
+    if not items:
+        return ""
+    lines = [_keynote_line(k, opening=(i == 0)) for i, k in enumerate(items)]
+    return ("KEYNOTES DO ATD26 (sessões gerais no Mainstage), em ordem cronológica; "
+            "a primeira é a keynote de abertura:\n" + "\n".join(lines))
+
+
+def _session_line(s: dict, with_description: bool) -> str:
+    start, end = s.get("start") or "", s.get("end") or ""
+    when = f"{_dmy(start[:10])} {start[11:16]}–{end[11:16]}" if len(start) >= 16 else (start or "-")
+    parts = [
+        when,
+        s.get("title") or "-",
+        f"Local: {s.get('location') or '-'}",
+        f"Palestrantes: {s.get('speakers') or '-'}",
+        f"Trilha: {s.get('track') or '-'}",
+        f"Tipo: {s.get('type') or '-'}",
+    ]
+    if with_description and s.get("description"):
+        desc = re.sub(r"\s+", " ", s["description"]).strip()
+        parts.append(f"Descrição: {desc[:220]}{'…' if len(desc) > 220 else ''}")
+    return " | ".join(parts)
+
+
+def _matches_topic(s: dict, topic: str) -> bool:
+    if topic == "AI":
+        return bool(_AI_WORD_RE.search(f"{s.get('title', '')} {s.get('description', '')}"))
+    t = topic.lower()
+    return any(t in (s.get(f) or "").lower() for f in ("title", "description", "speakers", "track", "type", "location"))
+
+
+_ABOUT_RE = re.compile(
+    r"\b(?:sobre|about|regarding|acerca\s+de|su|riguardo)\s+(?:(?:o|a|os|as|el|la|los|las|il|lo|gli|le|the)\s+)?"
+    r"([A-Za-zÀ-ÿ0-9][\w+#&.\-]{1,}(?:\s+[A-Za-zÀ-ÿ0-9][\w+#&.\-]*){0,2})",
+    re.IGNORECASE,
+)
+_NOT_A_TOPIC = {m for m in _MONTHS} | {
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "segunda", "terça", "terca", "quarta", "quinta", "sexta", "sábado", "sabado", "domingo",
+    "manhã", "manha", "tarde", "noite", "morning", "afternoon", "evening", "hoje", "amanhã", "amanha",
+    "today", "tomorrow", "hoy", "mañana", "oggi", "domani", "dia", "día", "day", "giorno",
+    "atd", "atd26", "expo", "evento", "event", "agenda", "o", "a", "the",
+}
+
+
+def _agenda_topic(query: str):
+    """Tema para filtrar a agenda, só quando a pergunta tem um: IA, "sobre X"/"about X",
+    sigla ou nome próprio (ex.: Articulate, LinkedIn). Palavras soltas da frase não contam
+    (filtrar por "there" ou "tarde" esconderia sessões do dia)."""
+    if not query:
+        return None
+    topic = _topic_term(query)
+    if topic:
+        return topic
+    m = _ABOUT_RE.search(query)
+    if m:
+        words = [w for w in m.group(1).split() if w.lower().strip(".,?!") not in _NOT_A_TOPIC
+                 and w.lower() not in _KEYWORD_STOPWORDS]
+        if words:
+            return words[0].strip(".,?!")
+    for c in re.findall(r"\b[A-Z][A-Z0-9]{2,}\b", query):
+        if c not in _GENERIC_TERMS and c.lower() not in _NOT_A_TOPIC:
+            return c
+    # nome próprio no meio da frase (a 1ª palavra é maiúscula por ser início de frase)
+    for w in re.findall(r"(?<=[\s(\"'])([A-Z][a-zA-Z0-9+#&\-]{2,})", query):
+        if w.lower() not in _NOT_A_TOPIC and w.lower() not in _KEYWORD_STOPWORDS:
+            return w
+    return None
+
+
+def structured_agenda_context(query: str):
+    """Contexto de agenda já filtrado e em linhas, ou None (o chamador usa o Chroma)."""
+    sessions = _agenda_sessions()
+    if not sessions:
+        return None
+
+    parsed = _parse_date(query)
+    hours = _period_hours(query)
+    topic = _agenda_topic(query)
+
+    selected = sessions
+    day_key = None
+    if parsed:
+        day_key = f"2026-{parsed[0]:02d}-{parsed[1]:02d}"
+        selected = [s for s in selected if (s.get("start") or "")[:10] == day_key]
+        if hours:
+            selected = [s for s in selected if (s.get("start") or "")[11:13].isdigit()
+                        and int(s["start"][11:13]) in hours]
+
+    topic_applied = False
+    if topic:
+        by_topic = [s for s in selected if _matches_topic(s, topic)]
+        if by_topic:
+            selected, topic_applied = by_topic, True
+        elif not parsed:
+            return None  # tema sem sessão na agenda: busca semântica no resto da base
+    elif not parsed:
+        return None
+
+    day_keynotes = [] if topic_applied or not day_key else [
+        k for k in keynotes() if k["date"] == day_key and (not hours or k["hour"] in hours)
+    ]
+    if not selected and not day_keynotes:
+        return ""  # data sem nada: o prompt já diz que não há sessões
+
+    # Sessões de conteúdo antes da EXPO e dos serviços (traslado, credenciamento, loja...).
+    selected = sorted(selected, key=lambda s: (_TYPE_PRIORITY.get(s.get("type"), 0), s.get("start") or ""))
+    total_found = len(selected)
+    selected = selected[:MAX_AGENDA_ROWS]
+    with_desc = len(selected) <= MAX_AGENDA_LINES_WITH_DESCRIPTION
+    header = (f"AGENDA: {total_found} sessões"
+              + (f" em {_dmy(day_key)}" if day_key else "")
+              + (f" sobre \"{topic}\"" if topic_applied else "")
+              + (f" + {len(day_keynotes)} keynote" if day_keynotes else "")
+              + (f" (abaixo só as {len(selected)} primeiras; informe o total de {total_found})" if total_found > len(selected) else "")
+              + ". Formato: data início–fim | título | local | palestrantes | trilha | tipo. \"-\" = não informado.")
+    first_keynote = keynotes()[0] if keynotes() else None
+    lines = [header] + [_keynote_line(k, opening=(k is first_keynote)) for k in day_keynotes]
+    total = sum(len(l) + 1 for l in lines)
+    shown = 0
+    for s in selected:
+        line = _session_line(s, with_desc)
+        if total + len(line) > MAX_CONTEXT_CHARS:
+            break
+        lines.append(line)
+        total += len(line) + 1
+        shown += 1
+    return "\n".join(lines)
+
+
 def retrieve_context(query: str, k: int = TOP_K) -> str:
     """Recupera contexto do vectorstore default (legacy single-agent)."""
     client = chromadb.PersistentClient(path=str(DB_DIR))
@@ -549,7 +839,19 @@ def retrieve_context_multi(query: str, vectorstore_path: str, k: int = TOP_K) ->
         agent_client = chromadb.PersistentClient(path=str(full_path))
         agent_collection = agent_client.get_or_create_collection(name=COLLECTION_NAME)
 
+        sources = _route_sources(query)
+        if sources != KEYNOTE_SOURCES and (_parse_date(query) or sources == SCHEDULE_SOURCES):
+            agenda = structured_agenda_context(query)
+            if agenda is not None:
+                return agenda
+
         results = _query_collection(agent_collection, query, k)
+        if sources == KEYNOTE_SOURCES and keynote_summary():
+            # Resumo limpo primeiro (dia/horário/nome); os trechos ficam para perguntas sobre bio.
+            results = dict(results)
+            results["documents"] = [[keynote_summary()] + (results.get("documents", [[]])[0] or [])]
+            results["metadatas"] = [[{}] + (results.get("metadatas", [[]])[0] or [])]
+            results["distances"] = [[0.0] + (results.get("distances", [[]])[0] or [])]
         docs = results.get("documents", [[]])[0]
         metas = results.get("metadatas", [[]])[0]
         distances = results.get("distances", [[]])[0]

@@ -61,6 +61,8 @@ data/processed/*
 **/data/wilson_borges/
 # Base do agente Flux (ATD26): inclui lista de participantes com e-mails/LinkedIn
 **/data/shared/
+# Voz de referência (gravação de uma pessoa) usada pelo XTTS
+**/data/voice_samples/
 
 # SSH Keys (NUNCA COMMITAR!)
 *.pem

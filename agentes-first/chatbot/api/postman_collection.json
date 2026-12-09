@@ -1,64 +1,326 @@
 {
   "info": {
-    "name": "IVIBE Chatbot - API",
+    "name": "Flux API",
+    "description": "Agente Flux (ATD26). Contrato: chatbot/API_FLUX.md",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://flux.multiagents.biz"
+    }
+  ],
   "item": [
     {
-      "name": "Create KPI",
-      "request": {
-        "method": "POST",
-        "header": [
-          { "key": "Content-Type", "value": "application/json" },
-          { "key": "x-user-id", "value": "demo-user-123" }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"category\": \"Performance\",\n  \"name\": \"Venda bruta\",\n  \"value\": 12000,\n  \"region\": \"NE\",\n  \"targetValue\": 15000\n}"
+      "name": "Status",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          }
         },
-        "url": { "raw": "http://localhost:8000/kpis", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["kpis"] }
-      }
+        {
+          "name": "Agents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/agents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "agents"
+              ]
+            }
+          }
+        }
+      ]
     },
     {
-      "name": "List KPIs",
-      "request": {
-        "method": "GET",
-        "header": [ { "key": "x-user-id", "value": "demo-user-123" } ],
-        "url": { "raw": "http://localhost:8000/kpis?category=Performance", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["kpis"], "query": [ { "key": "category", "value": "Performance" } ] }
-      }
-    },
-    {
-      "name": "Run Diagnostic (by KPI IDs)",
-      "request": {
-        "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "x-user-id", "value": "demo-user-123" } ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"kpi_ids\": [1],\n  \"region\": \"NE\",\n  \"problem\": \"Queda PDU\",\n  \"urgency\": \"ALTA\"\n}"
+      "name": "Chat (texto)",
+      "item": [
+        {
+          "name": "Agenda por data e período (pt)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Quais sessões acontecem no dia 18 de maio de manhã?\",\n  \"agent_id\": \"flux\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            }
+          }
         },
-        "url": { "raw": "http://localhost:8000/diagnostics", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["diagnostics"] }
-      }
-    },
-    {
-      "name": "Run Diagnostic (inline KPIs)",
-      "request": {
-        "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "x-user-id", "value": "demo-user-123" } ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"kpis\": [ { \"category\": \"Produtividade\", \"name\": \"PDU\", \"value\": 8, \"targetValue\": 12, \"region\": \"NE\" } ],\n  \"region\": \"NE\",\n  \"problem\": \"PDU abaixo da meta\",\n  \"urgency\": \"ALTA\"\n}"
+        {
+          "name": "Keynotes (en)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Who are the keynote speakers?\",\n  \"agent_id\": \"flux\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            }
+          }
         },
-        "url": { "raw": "http://localhost:8000/diagnostics", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["diagnostics"] }
-      }
+        {
+          "name": "Tema (es)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"¿Hay sesiones sobre inteligencia artificial?\",\n  \"agent_id\": \"flux\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Data relativa (it)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Quali sessioni ci sono domani?\",\n  \"agent_id\": \"flux\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Continuação com history",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"E à tarde?\",\n  \"agent_id\": \"flux\",\n  \"history\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Quais sessões acontecem no dia 18 de maio de manhã?\"\n    },\n    {\n      \"role\": \"assistant\",\n      \"content\": \"Em 18/05/2026, encontrei os seguintes registros: ...\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Expositor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Qual o estande da Articulate?\",\n  \"agent_id\": \"flux\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            }
+          }
+        }
+      ]
     },
     {
-      "name": "Chat example",
-      "request": {
-        "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "x-user-id", "value": "demo-user-123" } ],
-        "body": { "mode": "raw", "raw": "{ \"message\": \"Como melhorar PDU na região NE?\", \"agent_id\": \"diagnostico\" }" },
-        "url": { "raw": "http://localhost:8000/chat", "protocol": "http", "host": ["localhost"], "port": "8000", "path": ["chat"] }
-      }
+      "name": "Voz",
+      "item": [
+        {
+          "name": "Voice chat → JSON",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "audio",
+                  "type": "file",
+                  "src": "",
+                  "description": "Áudio da pergunta (wav, mp3, ogg, webm, m4a)"
+                },
+                {
+                  "key": "return_audio",
+                  "value": "false",
+                  "type": "text"
+                },
+                {
+                  "key": "agent_id",
+                  "value": "flux",
+                  "type": "text"
+                },
+                {
+                  "key": "history",
+                  "value": "[]",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/voice-chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "voice-chat"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Voice chat → WAV",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "audio",
+                  "type": "file",
+                  "src": "",
+                  "description": "Áudio da pergunta (wav, mp3, ogg, webm, m4a)"
+                },
+                {
+                  "key": "return_audio",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "agent_id",
+                  "value": "flux",
+                  "type": "text"
+                },
+                {
+                  "key": "history",
+                  "value": "[]",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/voice-chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "voice-chat"
+              ]
+            }
+          }
+        }
+      ]
     }
   ]
 }

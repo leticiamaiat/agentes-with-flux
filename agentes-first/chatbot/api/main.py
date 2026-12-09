@@ -26,7 +26,7 @@ import re
 from typing import List, Optional
 from dotenv import load_dotenv
 
-from rag.retriever import retrieve_context, retrieve_context_multi, get_listing_total
+from rag.retriever import retrieve_context, retrieve_context_multi, get_listing_total, date_lookup, parse_query_date
 
 
 # =========================
@@ -442,12 +442,79 @@ _WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
 _WEEKDAYS_EN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
-def build_event_instruction_block(language: str, context_block: str, listing_info) -> str:
-    from datetime import datetime
+_TODAY_PREFIX = {
+    "Portuguese": "Considerando hoje como",
+    "English": "Considering today as",
+    "Spanish": "Considerando hoy como",
+    "Italian": "Considerando oggi come",
+}
 
+
+def _format_date(language: str, d) -> str:
+    if language == "English":
+        return f"{d:%B} {d.day}, {d.year}"
+    return f"{d:%d/%m/%Y}"
+
+
+def _date_rules(language: str, lang: Optional[dict], date_info: Optional[dict]) -> list:
+    """Regras de data decididas no código (o gemma3 erra quando decide sozinho):
+    sem data → não fala de "hoje"; data explícita → não fala de "hoje";
+    data relativa → começa com "Considerando hoje como ..."; data sem sessões → frase fixa."""
+    from datetime import date
+
+    today = date.today()
+    today_txt = _format_date(language, today)
+    weekday = f"{_WEEKDAYS_PT[today.weekday()]} / {_WEEKDAYS_EN[today.weekday()]}"
+    not_found = lang["not_found"] if lang else "Não encontrei essa informação nos documentos disponíveis."
+    prefix = _TODAY_PREFIX.get(language, _TODAY_PREFIX["Portuguese"])
+
+    if not date_info:
+        return [
+            f"DATA: hoje é {today_txt} ({weekday}); use só para interpretar termos relativos (ex.: \"segunda\", \"esta semana\").",
+            f"A pergunta não cita \"hoje\"/\"amanhã\": NÃO escreva \"{prefix} ...\" e não mencione a data de hoje.",
+        ]
+
+    try:
+        asked_txt = _format_date(language, date(today.year, date_info["month"], date_info["day"]))
+    except ValueError:  # ex.: "30/02"
+        asked_txt = f"{date_info['day']:02d}/{date_info['month']:02d}"
+    if date_info["relative"]:
+        lowered = not_found if not_found.startswith("I ") else not_found[0].lower() + not_found[1:]
+        if not date_info["has_sessions"]:
+            return [
+                f"DATA: hoje é {today_txt}; a pergunta se refere a {asked_txt}. NÃO HÁ NENHUMA SESSÃO NA AGENDA NESSA DATA.",
+                f"Responda exatamente: \"{prefix} {today_txt}, {lowered}\" e mais nada. Não liste sessões de outras datas.",
+            ]
+        return [
+            f"DATA: hoje é {today_txt}; a pergunta se refere a {asked_txt}.",
+            f"Comece a resposta com \"{prefix} {today_txt},\" e liste só registros dessa data.",
+        ]
+
+    if not date_info["has_sessions"]:
+        return [
+            f"DATA: a pergunta é sobre {asked_txt}. NÃO HÁ NENHUMA SESSÃO NA AGENDA NESSA DATA.",
+            f"Responda exatamente: \"{not_found}\" e mais nada.",
+        ]
+    return [
+        f"DATA: a pergunta é sobre {asked_txt}. Liste só registros dessa data.",
+        f"NÃO escreva \"{prefix} ...\" e não mencione a data de hoje.",
+    ]
+
+
+_VOICE_RULES = [
+    "ESTA RESPOSTA SERÁ FALADA EM VOZ ALTA. Isto vale mais que as regras de formato da persona:",
+    "- Não use tabela, markdown, marcadores de lista, emojis nem URLs.",
+    "- Responda em até 5 frases curtas e naturais para a fala.",
+    "- Agenda/listas: cite no máximo 5 itens em frases corridas (ex.: \"Às 9h45, Small Moments, no Learning Stage 3, com Robyn Defelice.\"); "
+    "se houver mais, diga quantos são no total e ofereça detalhar.",
+    "- A pergunta veio de transcrição automática de voz e pode ter palavras trocadas (nomes de palestrantes, siglas como ATD). "
+    "Interprete no contexto do evento; se não fizer sentido, peça em uma frase para a pessoa repetir.",
+]
+
+
+def build_event_instruction_block(language: str, context_block: str, listing_info,
+                                  date_info: Optional[dict] = None, voice: bool = False) -> str:
     lang = EVENT_LANGUAGES.get(language)
-    now = datetime.now()
-    today = f"{now.strftime('%Y-%m-%d')} ({_WEEKDAYS_PT[now.weekday()]} / {_WEEKDAYS_EN[now.weekday()]})"
 
     if lang:
         language_rules = [
@@ -472,7 +539,7 @@ def build_event_instruction_block(language: str, context_block: str, listing_inf
         kind, total = listing_info
         listing_rules = [
             f"Há cerca de {total} {kind} na base; os dados abaixo mostram só uma parte. Liste os que aparecem e, "
-            "depois da tabela, informe esse total em uma frase curta no idioma da resposta.",
+            "no final, informe esse total em uma frase curta no idioma da resposta.",
         ]
     else:
         listing_rules = []
@@ -480,14 +547,21 @@ def build_event_instruction_block(language: str, context_block: str, listing_inf
     return "\n".join([
         *language_rules,
         "",
-        f"DATA ATUAL DO SISTEMA: {today}. Use-a para interpretar \"hoje\", \"amanhã\", dias da semana e equivalentes em qualquer idioma.",
+        *_date_rules(language, lang, date_info),
         "",
         "COMO LER OS DADOS:",
         "- O evento da base é o ATD26 (ATD 2026). Registros de edições anteriores (ex.: ATD25) não são do evento atual.",
         "- Trechos em JSON são conteúdo válido: \"type\": \"Speaker\" = palestrante (name, job_title, organization, bio); "
         "\"type\": \"Exhibitor\" = expositor (title, booth, categories, description); sessões têm título, start/end, local, trilha e speakers.",
+        "- A AGENDA pode vir em linhas, uma por sessão: \"data início–fim | título | Local | Palestrantes | Trilha | Tipo\". "
+        "Cada linha é uma sessão: copie título, horário, local e palestrantes DA MESMA LINHA, sem misturar linhas. \"-\" = não informado.",
+        "- Linhas \"KEYNOTE ...\" são as keynotes (sessões gerais no Mainstage), com data, dia da semana, horário e keynote speaker. "
+        "A keynote de abertura é a primeira por data. Em trechos de texto, keynotes aparecem como \"MONDAY KEYNOTE | MAY 18, 2026 | 8-9:30 AM\".",
         "- Palestrantes (speakers) são quem apresenta. Participantes (attendees) são os inscritos. Nunca apresente participantes como palestrantes.",
-        "- Horários em ISO 8601 (ex.: 2026-05-17T08:00:00-07:00) devem aparecer legíveis (ex.: 17/05 08:00–09:30). O fuso é o do Pacífico (PT).",
+        "- Datas na agenda estão como dia/mês/ano (18/05/2026). Mostre horários legíveis (ex.: 2026-05-17T08:00:00-07:00 → 17/05 08:00). O fuso é o do Pacífico (PT).",
+        "- Tabela de sessões de dias diferentes: ponha a data junto do horário (ex.: 18/05 09:45–10:15).",
+        "- Se o cabeçalho AGENDA disser que vieram só as primeiras sessões, liste as que vieram e termine com uma frase curta "
+        "com o total (ex.: \"São 48 sessões nesse período; posso filtrar por horário ou tema.\").",
         "- Preencha cada célula só com o que está nos dados. Não deduza horário, local ou palestrante.",
         *listing_rules,
         "",
@@ -495,17 +569,127 @@ def build_event_instruction_block(language: str, context_block: str, listing_inf
         context_block,
         "",
         "LEMBRETES:",
-        "- Nos EXEMPLOS da persona, algumas respostas são orientações (ex.: \"Diga ola e siga para informar com o que voce pode ajudar\"). "
-        "Siga a orientação com suas próprias palavras; nunca copie esse texto na resposta.",
+        "- Nos EXEMPLOS da persona, algumas \"respostas\" são instruções para você (começam com verbos como \"Diga\" ou \"fale\"). "
+        "Cumpra a instrução com suas próprias palavras; nunca escreva a instrução na resposta.",
         "- Cumprimentos e perguntas fora do escopo seguem a persona (cumprimente / redirecione); não use a frase de \"não encontrei\" nesses casos. "
         "Só cumprimente se o usuário cumprimentou. Ao dizer com o que pode ajudar, cite agenda, sessões, palestrantes, expositores, trilhas e locais do evento.",
         "- Se houver informação parcial, responda com ela e NÃO acrescente a frase de \"não encontrei\". Essa frase é só para quando nada nos dados responde.",
         "- Pergunta sobre o evento cuja resposta não está nos dados (ex.: preço, estacionamento): responda SOMENTE a frase padrão de \"não encontrei\", sem redirecionar.",
-        "- \"Considerando hoje como ...\" só quando o usuário usou termo relativo (hoje, amanhã, dia da semana). Com data explícita (ex.: 18 de maio), não mencione a data de hoje.",
-        "- Se não houver registros para a data pedida, escreva apenas: \"Considerando hoje como <data>, \" + a frase padrão de \"não encontrei\" (com inicial minúscula). Nunca diga que encontrou registros quando não há tabela.",
+        "- As tabelas dos EXEMPLOS da persona mostram só o FORMATO: nunca use as linhas, títulos de sessão ou datas desses exemplos como se fossem dados. "
+        "Os dados são somente os de \"DADOS DO EVENTO\" acima.",
+        "- Nunca diga que encontrou registros quando não vai listar nenhum.",
+        "- Não termine com sugestões genéricas (ex.: \"consulte a programação completa\").",
         "- Nunca mencione trechos, contexto, arquivos, JSON, base vetorial ou a estrutura técnica dos dados.",
         "- Nunca escreva \"dúvidas com base nos conteúdos disponíveis\".",
+        *([""] + _VOICE_RULES if voice else []),
     ])
+
+
+GREETINGS = {
+    "Portuguese": "Olá! Sou o Flux, assistente do evento ATD26. Posso ajudar com agenda, sessões, palestrantes, "
+                  "expositores, trilhas e locais do evento. O que você quer saber?",
+    "English": "Hi! I'm Flux, the ATD26 event assistant. I can help with the agenda, sessions, speakers, "
+               "exhibitors, tracks and venues. What would you like to know?",
+    "Spanish": "¡Hola! Soy Flux, el asistente del evento ATD26. Puedo ayudarte con la agenda, sesiones, ponentes, "
+               "expositores, temáticas y lugares del evento. ¿Qué te gustaría saber?",
+    "Italian": "Ciao! Sono Flux, l'assistente dell'evento ATD26. Posso aiutarti con agenda, sessioni, relatori, "
+               "espositori, percorsi e luoghi dell'evento. Cosa vuoi sapere?",
+}
+
+_GREETING_WORDS = {
+    "Portuguese": ("oi", "olá", "ola", "oie", "bom dia", "boa tarde", "boa noite", "e aí", "e ai", "tudo bem", "oi tudo bem", "olá tudo bem"),
+    "English": ("hi", "hello", "hey", "hi there", "hello there", "good morning", "good afternoon", "good evening"),
+    "Spanish": ("hola", "buenas", "buenos días", "buenos dias", "buenas tardes", "buenas noches", "qué tal", "que tal"),
+    "Italian": ("ciao", "salve", "buongiorno", "buonasera", "buon pomeriggio"),
+}
+_GREETING_LOOKUP = {w: lang for lang, words in _GREETING_WORDS.items() for w in words}
+
+
+def detect_greeting(message: str) -> Optional[str]:
+    """Idioma do cumprimento se a mensagem for SÓ um cumprimento (ex.: "Oi!", "Hola, buenas"), senão None."""
+    text = re.sub(r"[!¡?¿.,;:~\s]+", " ", (message or "").lower()).strip()
+    if not text or len(text) > 30:
+        return None
+    if text in _GREETING_LOOKUP:
+        return _GREETING_LOOKUP[text]
+    # "hola buenas", "oi bom dia": todas as partes são cumprimentos do mesmo idioma
+    for lang, words in _GREETING_WORDS.items():
+        rest = text
+        for w in sorted(words, key=len, reverse=True):
+            rest = re.sub(rf"\b{re.escape(w)}\b", " ", rest)
+        if not rest.strip() and rest != text:
+            return lang
+    return None
+
+
+# Instrução da persona copiada como resposta ("Diga ola e siga para informar com o que voce pode ajudar").
+_COPIED_INSTRUCTION_RE = re.compile(r"diga\s+ol[aá]|siga\s+para\s+informar|com\s+o\s+que\s+voc[eê]\s+pode\s+ajudar", re.IGNORECASE)
+
+_TODAY_CLAUSE_RE = re.compile(
+    r"^\s*[*_]*(?:Considerando\s+(?:que\s+)?(?:hoje|hoy|oggi)|Considering\s+(?:that\s+)?today)\b[^,:;\n]*?"
+    r"(?:,\s*\d{4})?[*_]*(?:[,:;]|\.(?=\s))\s*",
+    re.IGNORECASE,
+)
+
+# Rótulos das linhas da agenda ("Local: ...", "Trilha: ...") copiados para dentro das células.
+_CELL_LABEL_RE = re.compile(r"(?<=\|) *(?:Local|Palestrantes|Trilha|Tipo|Descrição|Keynote speaker|Título): *")
+
+# Fechos genéricos que a persona proíbe (o gemma3 às vezes acrescenta mesmo assim).
+_GENERIC_CLOSING_RE = re.compile(
+    r"\n+\s*(?:Espero\s+(?:que\s+)?(?:ter\s+ajudado|isso|essa|esta|que\s+esta|que\s+essa)|I\s+hope\s+this|Hope\s+this|"
+    r"Espero\s+que\s+(?:esta|esto)|Spero\s+che|Se\s+precisar\s+de\s+mais|If\s+you\s+need\s+anything\s+else|"
+    r"Si\s+necesitas\s+algo\s+m[aá]s|Se\s+hai\s+bisogno|"
+    r"Para\s+mais\s+(?:informa[çc][õo]es|detalhes)|Voc[êe]\s+pode\s+(?:consultar|encontrar|verificar|conferir)|"
+    r"Consulte\s+a\s+programa[çc][ãa]o|For\s+more\s+details|Para\s+m[aá]s\s+detalles|Per\s+maggiori\s+dettagli|"
+    r"For\s+more\s+information|You\s+can\s+(?:check|find|consult|visit)|"
+    r"Para\s+m[aá]s\s+informaci[óo]n|Puedes\s+(?:consultar|encontrar|verificar)|"
+    r"Per\s+maggiori\s+informazioni|Puoi\s+(?:consultare|trovare|verificare))[^\n]*\s*$",
+    re.IGNORECASE,
+)
+
+
+_ON_DATE = {"Portuguese": "Em", "English": "On", "Spanish": "El", "Italian": "Il"}
+
+_OFF_SCOPE_LEAD_RE = re.compile(
+    r"^\s*(?:Meu\s+foco|My\s+focus|Mi\s+enfoque|Il\s+mio\s+focus)[^\n]*\n+", re.IGNORECASE
+)
+
+
+def apply_event_guards(text: str, language: str, date_info: Optional[dict]) -> str:
+    """Correções determinísticas do que o gemma3 erra mesmo com as regras no prompt."""
+    if _COPIED_INSTRUCTION_RE.search(text):
+        return GREETINGS.get(language, GREETINGS["Portuguese"])
+
+    # Antes da regra de data, que só olha o começo do texto.
+    # Frase de "fora do escopo" seguida de uma resposta de verdade (tabela): sobra a resposta.
+    if "|---" in text or "| ---" in text:
+        text = _OFF_SCOPE_LEAD_RE.sub("", text, count=1)
+
+    # "Considerando hoje como ..." só cabe em pergunta com data relativa (hoje/amanhã...).
+    if not (date_info and date_info.get("relative")):
+        m = _TODAY_CLAUSE_RE.match(text)
+        if m:
+            rest = text[m.end():]
+            if date_info:  # data explícita: troca por "Em 18/05/2026, ..."
+                from datetime import date
+                try:
+                    asked = _format_date(language, date(date.today().year, date_info["month"], date_info["day"]))
+                    text = f"{_ON_DATE.get(language, 'Em')} {asked}, {rest}"
+                except ValueError:
+                    text = rest[:1].upper() + rest[1:]
+            else:
+                text = rest[:1].upper() + rest[1:]
+
+    # Marcador de campo ausente no idioma errado (vem das tabelas de exemplo da persona) e "-" dos dados.
+    lang = EVENT_LANGUAGES.get(language)
+    if lang:
+        for other_name, other in EVENT_LANGUAGES.items():
+            if other_name != language:
+                text = text.replace(other["missing"], lang["missing"])
+        text = re.sub(r"(?m)(?<=\|) *- *(?=\|)", f" {lang['missing']} ", text)
+    text = _CELL_LABEL_RE.sub(" ", text)
+
+    return _GENERIC_CLOSING_RE.sub("", text).strip()
 
 
 def normalize_event_response(text: str) -> str:
@@ -581,10 +765,29 @@ AGENTS_CONFIG_FILE = Path(os.getenv("AGENTS_CONFIG_FILE", BASE_DIR / "agents_con
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/chat")
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*")
 
+API_DESCRIPTION = """
+Assistente do evento **ATD26**: agenda, sessões, palestrantes, participantes, trilhas e expositores.
+
+* **Texto**: `POST /chat` com `{"message": "..."}`.
+* **Voz**: `POST /voice-chat` (multipart) com o arquivo de áudio; devolve JSON ou áudio WAV.
+* Responde no idioma da pergunta (português, inglês, espanhol ou italiano).
+* No texto, listas (agenda, sessões, expositores...) vêm em **tabela markdown**: o front deve renderizar markdown.
+* Sem estado: para continuidade, envie `history` com os turnos anteriores.
+
+Documentação completa: `agentes-first/chatbot/API_FLUX.md` no repositório.
+"""
+
+OPENAPI_TAGS = [
+    {"name": "chat", "description": "Perguntas ao agente Flux por texto ou voz."},
+    {"name": "status", "description": "Saúde da API e agentes disponíveis."},
+    {"name": "legado", "description": "Rotas herdadas da API IVIBE; não fazem parte do contrato do Flux."},
+]
+
 app = FastAPI(
-    title="IVIBE Chatbot API",
-    description="API dos agentes IVIBE",
-    version="1.0.0"
+    title="Flux API",
+    description=API_DESCRIPTION,
+    version="2.0.0",
+    openapi_tags=OPENAPI_TAGS,
 )
 
 app.add_middleware(
@@ -593,6 +796,12 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Sem isso o navegador esconde do front (em outro domínio) os headers da resposta
+    # em áudio do /voice-chat, que trazem a transcrição e o texto da resposta.
+    expose_headers=[
+        "X-Transcription", "X-Transcription-B64", "X-Reply-B64", "X-Language",
+        "X-Agent-Name", "X-Agent-Id", "X-Response-Time",
+    ],
 )
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -710,34 +919,86 @@ def save_analytics(agent_id: str, agent_name: str, message: str, response: str, 
 
 DEFAULT_AGENT_ID = os.getenv("DEFAULT_AGENT_ID", "flux")
 
+# Quantas mensagens do histórico (user+assistant) são reenviadas ao modelo (mesmo valor da API da Claro).
+MAX_HISTORY_MESSAGES = 8
+
+LANGUAGE_CODES = {"Portuguese": "pt", "English": "en", "Spanish": "es", "Italian": "it", "Chinese": "zh"}
+LANGUAGE_NAMES = {code: name for name, code in LANGUAGE_CODES.items()}
+
+
+class HistoryItem(BaseModel):
+    role: str = Field(..., description='"user" ou "assistant"', examples=["user"])
+    content: str = Field(..., description="Texto do turno", examples=["Quais sessões sobre IA existem?"])
+
 
 class ChatRequest(BaseModel):
-    message: str
-    agent_id: str = DEFAULT_AGENT_ID
+    message: str = Field(..., description="Pergunta do usuário, em qualquer idioma suportado.",
+                         examples=["Qual a agenda do dia 18 de maio de manhã?"])
+    agent_id: str = Field(DEFAULT_AGENT_ID, description='Agente. Hoje só existe "flux" (padrão).', examples=["flux"])
+    history: Optional[List[HistoryItem]] = Field(
+        default=None,
+        description=f"Turnos anteriores, do mais antigo ao mais recente. Só os últimos {MAX_HISTORY_MESSAGES} são usados.",
+    )
 
-    establishmentId: Optional[str] = None
-    establishmentName: Optional[str] = None
-    segment: Optional[str] = None
-    score: Optional[float] = None
-    temperature: Optional[str] = None
-    contactStatus: Optional[str] = None
-    lastInteraction: Optional[str] = None
+    # Campos herdados do agente PAP (não usados pelo Flux).
+    establishmentId: Optional[str] = Field(default=None, json_schema_extra={"deprecated": True})
+    establishmentName: Optional[str] = Field(default=None, json_schema_extra={"deprecated": True})
+    segment: Optional[str] = Field(default=None, json_schema_extra={"deprecated": True})
+    score: Optional[float] = Field(default=None, json_schema_extra={"deprecated": True})
+    temperature: Optional[str] = Field(default=None, json_schema_extra={"deprecated": True})
+    contactStatus: Optional[str] = Field(default=None, json_schema_extra={"deprecated": True})
+    lastInteraction: Optional[str] = Field(default=None, json_schema_extra={"deprecated": True})
 
 
 class ChatResponse(BaseModel):
-    reply: str
-    agent_name: str
-    agent_id: str
+    reply: str = Field(..., description="Resposta em markdown (pode conter tabela).")
+    agent_name: str = Field(..., examples=["Flux"])
+    agent_id: str = Field(..., examples=["flux"])
+    language: Optional[str] = Field(default=None, description="Idioma da resposta: pt, en, es ou it.", examples=["pt"])
+
+
+def _sanitize_history(raw_history) -> list:
+    """Valida e trunca o histórico recebido do cliente antes de reenviar ao Ollama."""
+    sanitized = []
+    for item in (raw_history or [])[-MAX_HISTORY_MESSAGES:]:
+        if isinstance(item, BaseModel):
+            item = item.model_dump()
+        if not isinstance(item, dict):
+            continue
+        role, content = item.get("role"), item.get("content")
+        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+            sanitized.append({"role": role, "content": content})
+    return sanitized
+
+
+def carry_date_from_history(query: str, history) -> str:
+    """Continuação sem data ("E à tarde?") depois de uma pergunta com data: busca com a data anterior.
+
+    Só olha a pergunta anterior do usuário. A data entra no formato numérico (18/05), que o
+    retriever entende em qualquer idioma.
+    """
+    if not history or parse_query_date(query):
+        return query
+    for item in reversed(_sanitize_history(history)):
+        if item["role"] == "user":
+            parsed = parse_query_date(item["content"])
+            if parsed:
+                return f"{query} ({parsed[1]:02d}/{parsed[0]:02d})"
+            break
+    return query
 
 
 # =========================
 # Chat endpoint
 # =========================
 
-@app.post("/chat", response_model=ChatResponse)
-def chat(req: ChatRequest):
+def generate_reply(req: ChatRequest, voice: bool = False, language: Optional[str] = None,
+                   source: str = "text") -> ChatResponse:
     """
-    Endpoint principal para interação com chatbot multiagente.
+    RAG + LLM para uma pergunta. Usado pelo /chat e pelo /voice-chat.
+
+    voice: a resposta vai virar áudio (sem tabela, mais curta).
+    language: idioma já conhecido (ex.: detectado pelo Whisper); senão detecta pelo texto.
     """
     if req.agent_id not in AGENTS_CONFIG["agents"]:
         available = list(AGENTS_CONFIG["agents"].keys())
@@ -748,13 +1009,27 @@ def chat(req: ChatRequest):
 
     agent = AGENTS_CONFIG["agents"][req.agent_id]
 
-    logger.info(f"[{req.agent_id}] Recebida mensagem: {req.message}")
+    logger.info(f"[{req.agent_id}] Recebida mensagem ({source}{', resposta falada' if voice else ''}): {req.message}")
+
+    # Só um cumprimento: resposta fixa, sem RAG nem LLM (o gemma3 inventava o nome do evento
+    # a partir de trechos aleatórios ou copiava a instrução do exemplo da persona).
+    if is_event_agent(agent):
+        greeting_language = detect_greeting(req.message)
+        if greeting_language:
+            return ChatResponse(
+                reply=GREETINGS[greeting_language],
+                agent_name=agent["name"],
+                agent_id=req.agent_id,
+                language=LANGUAGE_CODES.get(greeting_language),
+            )
 
     import time
     start_time = time.time()
 
     structured_context = build_structured_context(req)
     rag_query = build_rag_query(req)
+    if is_event_agent(agent):
+        rag_query = carry_date_from_history(rag_query, req.history)
 
     rag_start = time.time()
 
@@ -786,7 +1061,7 @@ def chat(req: ChatRequest):
     persona_time = round(time.time() - persona_start, 2)
     logger.info(f"[{req.agent_id}] Persona carregada em {persona_time}s")
 
-    response_language = detect_message_language(req.message)
+    response_language = language or detect_message_language(req.message)
     language_guard = get_language_guard(response_language)
 
     has_context = bool(context)
@@ -807,10 +1082,17 @@ def chat(req: ChatRequest):
         listing_total_hint = ""
 
     if is_event_agent(agent):
+        try:
+            date_info = date_lookup(rag_query, agent["vectorstore_path"])
+        except Exception as e:
+            logger.warning(f"[{req.agent_id}] Falha ao interpretar data: {e}")
+            date_info = None
         instruction_block = build_event_instruction_block(
             response_language,
             context if has_context else "[nenhum dado encontrado para esta pergunta]",
             listing_info,
+            date_info=date_info,
+            voice=voice,
         )
     elif is_pap_agent(agent):
         instruction_block = "\n".join([
@@ -876,6 +1158,8 @@ def chat(req: ChatRequest):
             "role": "system",
             "content": instruction_block
         },
+        # Turnos anteriores (opcional): dão continuidade e ajudam a desambiguar o idioma.
+        *_sanitize_history(req.history),
         {
             "role": "user",
             "content": req.message
@@ -907,6 +1191,11 @@ def chat(req: ChatRequest):
     # Modelos com raciocínio (ex.: gemma4) pensam por padrão; "think": false desliga.
     if "think" in agent:
         ollama_payload["think"] = agent["think"]
+    # Cada requisição redefine por quanto tempo o Ollama mantém o modelo carregado.
+    # O gemma3:12b é compartilhado com a Claro/Pharlab (que usam -1m = sempre), então
+    # o agente deve mandar o mesmo valor para não encurtar o tempo de vida para os outros.
+    if "keep_alive" in agent:
+        ollama_payload["keep_alive"] = agent["keep_alive"]
 
     try:
         response = requests.post(
@@ -943,8 +1232,16 @@ def chat(req: ChatRequest):
         raise HTTPException(status_code=500, detail=str(ollama_response))
 
     raw_output = ollama_response["message"]["content"]
-    if is_event_agent(agent):
-        output = normalize_event_response(raw_output)
+    if is_event_agent(agent) and not voice:
+        output = apply_event_guards(normalize_event_response(raw_output), response_language, date_info)
+    elif is_event_agent(agent):
+        # Voz: além da limpeza leve, tira qualquer tabela/markdown que o modelo tenha
+        # gerado mesmo com a regra de resposta falada.
+        output = apply_event_guards(normalize_event_response(raw_output), response_language, date_info)
+        output = re.sub(r"^\s*\|?\s*:?-{3,}.*$", "", output, flags=re.MULTILINE)
+        output = re.sub(r"^\s*\|(.+)\|\s*$", lambda m: ", ".join(c.strip() for c in m.group(1).split("|") if c.strip()) + ".",
+                        output, flags=re.MULTILINE)
+        output = re.sub(r"\n{2,}", "\n", output).strip()
     else:
         output = normalize_response_text(raw_output)
 
@@ -972,10 +1269,159 @@ def chat(req: ChatRequest):
     return ChatResponse(
         reply=output.strip(),
         agent_name=agent["name"],
-        agent_id=req.agent_id
+        agent_id=req.agent_id,
+        language=LANGUAGE_CODES.get(response_language),
     )
 
-@app.get("/agents")
+
+@app.post("/chat", response_model=ChatResponse, tags=["chat"], summary="Pergunta por texto")
+def chat(req: ChatRequest):
+    """
+    Envia uma pergunta em texto ao agente e recebe a resposta.
+
+    A resposta segue o idioma da pergunta. Perguntas sobre agenda, sessões, palestrantes,
+    expositores etc. vêm com **tabela markdown**.
+    """
+    return generate_reply(req)
+
+
+# =========================
+# Voz (/voice-chat)
+# =========================
+
+import tempfile
+import base64
+from fastapi import UploadFile, File, Form
+from fastapi.responses import JSONResponse, Response
+from fastapi.concurrency import run_in_threadpool
+
+from api import flux_voice
+
+
+@app.on_event("startup")
+def _warmup_stt():
+    # Whisper roda na CPU (não disputa VRAM com o Ollama); carregar no início evita
+    # ~2s a mais na primeira pergunta por voz. O XTTS só carrega quando pedem áudio.
+    import threading
+    threading.Thread(target=flux_voice.warmup_stt, daemon=True).start()
+
+
+@app.post(
+    "/voice-chat",
+    tags=["chat"],
+    summary="Pergunta por voz",
+    responses={
+        200: {
+            "description": "JSON (padrão) ou, com `return_audio=true`, áudio WAV da resposta falada.",
+            "content": {
+                "application/json": {"example": {
+                    "transcription": "Quais sessões sobre IA existem?",
+                    "reply": "Encontrei as seguintes sessões...\n\n| Sessão | Horário | Local | Trilha/Categoria |\n|---|---|---|---|\n| ... |",
+                    "agent_name": "Flux", "agent_id": "flux", "language": "pt", "response_time": 6.2,
+                }},
+                "audio/wav": {},
+            },
+        },
+        422: {"description": "Nenhuma fala reconhecida no áudio."},
+    },
+)
+async def voice_chat(
+    audio: UploadFile = File(..., description="Áudio da pergunta (WAV, MP3, OGG, WEBM, M4A...)."),
+    agent_id: str = Form(DEFAULT_AGENT_ID, description='Agente. Hoje só existe "flux".'),
+    return_audio: str = Form("false", description='"true" devolve WAV com a resposta falada; "false" devolve JSON.'),
+    history: str = Form("[]", description='JSON com turnos anteriores: [{"role": "user"|"assistant", "content": "..."}]'),
+):
+    """
+    Mesmo contrato do `/voice-chat` da API da Claro: transcreve o áudio (Whisper), responde
+    com o agente e, se `return_audio=true`, devolve a resposta falada (Coqui XTTS v2).
+
+    * O idioma é detectado no áudio (pt, en, es ou it) e a resposta sai nesse idioma.
+    * `return_audio=false`: JSON com `transcription` e `reply` (texto normal, com tabelas).
+    * `return_audio=true`: WAV. A resposta é gerada para fala (sem tabela, até ~5 frases);
+      o texto vem nos headers `X-Reply-B64` e `X-Transcription-B64` (UTF-8 em base64).
+    """
+    import time
+    start_time = time.time()
+
+    if agent_id not in AGENTS_CONFIG["agents"]:
+        available = list(AGENTS_CONFIG["agents"].keys())
+        raise HTTPException(status_code=400, detail=f"Agente '{agent_id}' não encontrado. Disponíveis: {available}")
+    agent = AGENTS_CONFIG["agents"][agent_id]
+    want_audio = str(return_audio).strip().lower() == "true"
+
+    try:
+        parsed_history = json.loads(history) if history else []
+    except (json.JSONDecodeError, TypeError):
+        parsed_history = []
+
+    suffix = Path(audio.filename or "audio.wav").suffix or ".wav"
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            temp_path = tmp.name
+            tmp.write(await audio.read())
+
+        stage = time.time()
+        transcription, lang_code = await run_in_threadpool(flux_voice.transcribe, temp_path)
+        logger.info(f"[{agent_id}] Transcrição ({time.time() - stage:.1f}s, {lang_code}): {transcription}")
+        if not transcription.strip():
+            raise HTTPException(status_code=422, detail="Não foi possível entender o áudio (nenhuma fala detectada).")
+
+        req = ChatRequest(message=transcription, agent_id=agent_id, history=_sanitize_history(parsed_history))
+        stage = time.time()
+        result = await run_in_threadpool(
+            generate_reply, req, want_audio, LANGUAGE_NAMES.get(lang_code), "voice"
+        )
+        logger.info(f"[{agent_id}] RAG+LLM: {time.time() - stage:.1f}s")
+        language = result.language or lang_code
+
+        if want_audio:
+            try:
+                stage = time.time()
+                wav = await run_in_threadpool(flux_voice.synthesize, result.reply, language)
+                response_time = round(time.time() - start_time, 2)
+                logger.info(f"[{agent_id}] TTS: {time.time() - stage:.1f}s (total {response_time}s)")
+                return Response(
+                    content=wav,
+                    media_type="audio/wav",
+                    headers={
+                        "X-Transcription": transcription[:200].encode("ascii", "replace").decode("ascii"),
+                        "X-Transcription-B64": base64.b64encode(transcription.encode("utf-8")).decode("ascii"),
+                        "X-Reply-B64": base64.b64encode(result.reply.encode("utf-8")).decode("ascii"),
+                        "X-Language": language or "",
+                        "X-Agent-Name": agent["name"],
+                        "X-Agent-Id": agent_id,
+                        "X-Response-Time": str(response_time),
+                        "Content-Disposition": 'inline; filename="response.wav"',
+                    },
+                )
+            except Exception as e:
+                logger.error(f"[{agent_id}] Erro no TTS, devolvendo JSON: {e}")
+                return JSONResponse({
+                    "transcription": transcription, "reply": result.reply, "agent_name": agent["name"],
+                    "agent_id": agent_id, "language": language,
+                    "response_time": round(time.time() - start_time, 2), "audio_error": str(e),
+                })
+
+        return JSONResponse({
+            "transcription": transcription, "reply": result.reply, "agent_name": agent["name"],
+            "agent_id": agent_id, "language": language, "response_time": round(time.time() - start_time, 2),
+        })
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"[{agent_id}] Erro ao processar áudio: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
+
+@app.get("/agents", tags=["status"], summary="Agentes disponíveis")
 def list_agents():
     """
     Lista todos os agentes disponíveis.
@@ -996,22 +1442,22 @@ def list_agents():
     }
 
 
-@app.get("/health")
+@app.get("/health", tags=["status"], summary="Saúde da API")
 def health():
     """
-    Verifica o status da API.
-    
-    Returns:
-        dict: Status e número de agentes disponíveis
+    Status da API (usado pelo monitor do servidor). `voice` mostra se Whisper/XTTS já estão carregados:
+    o XTTS só carrega no primeiro pedido com `return_audio=true` e é liberado após alguns minutos sem uso.
     """
     return {
         "status": "ok",
+        "service": "Flux API",
         "total_agents": len(AGENTS_CONFIG["agents"]),
-        "agents": list(AGENTS_CONFIG["agents"].keys())
+        "agents": list(AGENTS_CONFIG["agents"].keys()),
+        "voice": flux_voice.status(),
     }
 
 
-@app.get("/analytics")
+@app.get("/analytics", tags=["legado"])
 def get_analytics():
     """
     Retorna estatísticas de uso dos agentes.
@@ -1118,7 +1564,7 @@ class DiagnosticResponse(BaseModel):
     raw: dict
 
 
-@app.post("/kpis", response_model=KPIOut)
+@app.post("/kpis", response_model=KPIOut, tags=["legado"])
 def create_kpi(kpi: KPIIn):
     items = load_json_file(KPIS_FILE)
     next_id = max((it.get("id", 0) for it in items), default=0) + 1
@@ -1132,7 +1578,7 @@ def create_kpi(kpi: KPIIn):
     return obj
 
 
-@app.get("/kpis")
+@app.get("/kpis", tags=["legado"])
 def list_kpis(category: Optional[str] = None, name: Optional[str] = None, region: Optional[str] = None):
     items = load_json_file(KPIS_FILE)
     def matches(it):
@@ -1146,7 +1592,7 @@ def list_kpis(category: Optional[str] = None, name: Optional[str] = None, region
     return [it for it in items if matches(it)]
 
 
-@app.post("/diagnostics", response_model=DiagnosticResponse)
+@app.post("/diagnostics", response_model=DiagnosticResponse, tags=["legado"])
 def run_diagnostic(req: DiagnosticRequest):
     """Gerar diagnóstico automático a partir de KPIs ou dados enviados."""
     # Reunir KPIs
@@ -1297,7 +1743,7 @@ def get_chart_data(data):
     }
 
 
-@app.get("/")
+@app.get("/", include_in_schema=False)
 def root():
     """Redireciona para o dashboard."""
     from fastapi.responses import RedirectResponse
