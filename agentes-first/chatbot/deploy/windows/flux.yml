@@ -1,0 +1,10 @@
+tunnel: 97bf8da4-fd70-4e6c-aa7d-59eab59da215
+credentials-file: C:\Users\Usuario\.cloudflared\97bf8da4-fd70-4e6c-aa7d-59eab59da215.json
+
+# http2 = só TCP/443, mesmo ajuste do azimute-api.yml / pharlab.yml / tulio.yml (QUIC instável neste link).
+protocol: http2
+
+ingress:
+  - hostname: flux.multiagents.biz
+    service: http://127.0.0.1:8003
+  - service: http_status:404

@@ -10,9 +10,15 @@ Uso:
 
 import sys
 import json
+import re
 from pathlib import Path
 import chromadb
 from sentence_transformers import SentenceTransformer
+
+EMBEDDING_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
+CHUNK_SIZE = 800
+CHUNK_OVERLAP = 150
+ADD_BATCH_SIZE = 4000
 
 try:
     import pypdf
@@ -37,8 +43,8 @@ with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
     AGENTS_CONFIG = json.load(f)
 
 # Modelo de embeddings
-print("🔄 Carregando modelo de embeddings...")
-embedding_model = SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')
+print(f"🔄 Carregando modelo de embeddings ({EMBEDDING_MODEL})...")
+embedding_model = SentenceTransformer(EMBEDDING_MODEL)
 print("✅ Modelo carregado!")
 
 # =========================
@@ -89,25 +95,64 @@ def read_file(file_path: Path) -> str:
         return ""
 
 
-def chunk_text(text: str, chunk_size: int = 500, overlap: int = 100) -> list:
-    """Divide texto em chunks com sobreposição."""
-    if not text.strip():
+def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list:
+    """Divide texto em chunks respeitando parágrafos e frases.
+
+    Estratégia:
+    1. Quebra por parágrafo (\\n\\n).
+    2. Parágrafos maiores que chunk_size são quebrados por frase.
+    3. Mescla unidades pequenas até aproximar de chunk_size.
+    4. Mantém overlap (cauda do chunk anterior) entre chunks consecutivos.
+    """
+    if not text or not text.strip():
         return []
-    
+
+    text = re.sub(r"\r\n?", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+
+    units = []
+    for para in text.split("\n\n"):
+        para = para.strip()
+        if not para:
+            continue
+        if len(para) <= chunk_size:
+            units.append(para)
+            continue
+        sentences = re.split(r"(?<=[.!?])\s+", para)
+        buf = ""
+        for sentence in sentences:
+            if not buf:
+                buf = sentence
+            elif len(buf) + 1 + len(sentence) <= chunk_size:
+                buf += " " + sentence
+            else:
+                units.append(buf)
+                buf = sentence
+        if buf:
+            units.append(buf)
+
     chunks = []
-    start = 0
-    text_len = len(text)
-    
-    while start < text_len:
-        end = start + chunk_size
-        chunk = text[start:end].strip()
-        
-        if chunk:
-            chunks.append(chunk)
-        
-        start += chunk_size - overlap
-    
-    return chunks
+    current = ""
+    for unit in units:
+        if not current:
+            current = unit
+        elif len(current) + 2 + len(unit) <= chunk_size:
+            current += "\n\n" + unit
+        else:
+            chunks.append(current)
+            if overlap > 0 and len(current) > overlap:
+                tail = current[-overlap:]
+                space = tail.find(" ")
+                if 0 <= space < len(tail) - 1:
+                    tail = tail[space + 1:]
+                current = tail + "\n\n" + unit
+            else:
+                current = unit
+
+    if current:
+        chunks.append(current)
+
+    return [c.strip() for c in chunks if c.strip()]
 
 
 def ingest_agent(agent_id: str) -> bool:
@@ -178,7 +223,7 @@ def ingest_agent(agent_id: str) -> bool:
         print(f"   ✓ Lido: {len(text)} caracteres")
         
         # Dividir em chunks
-        chunks = chunk_text(text, chunk_size=500, overlap=100)
+        chunks = chunk_text(text)
         if not chunks:
             print(f"   ⚠️  Nenhum chunk gerado")
             continue
@@ -202,14 +247,16 @@ def ingest_agent(agent_id: str) -> bool:
             for i in range(len(chunks))
         ]
         
-        # Adicionar ao vectorstore
+        # Adicionar ao vectorstore (em batches para respeitar limite do Chroma)
         try:
-            collection.add(
-                embeddings=embeddings,
-                documents=chunks,
-                ids=ids,
-                metadatas=metadatas
-            )
+            for start in range(0, len(chunks), ADD_BATCH_SIZE):
+                end = start + ADD_BATCH_SIZE
+                collection.add(
+                    embeddings=embeddings[start:end],
+                    documents=chunks[start:end],
+                    ids=ids[start:end],
+                    metadatas=metadatas[start:end],
+                )
             print(f"   ✓ {len(chunks)} chunks adicionados ao vectorstore")
             total_chunks += len(chunks)
             successful_files += 1

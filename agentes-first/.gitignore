@@ -59,6 +59,8 @@ data/processed/*
 !data/processed/.gitkeep
 **/data/tulio/
 **/data/wilson_borges/
+# Base do agente Flux (ATD26): inclui lista de participantes com e-mails/LinkedIn
+**/data/shared/
 
 # SSH Keys (NUNCA COMMITAR!)
 *.pem
